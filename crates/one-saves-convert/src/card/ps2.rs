@@ -17,7 +17,9 @@
 //! not a save. It travels as [`system`](PartKind::System) parts instead: one for the directory,
 //! with an empty payload, then one per file in it, its `path` the directory's name and the file's
 //! joined by a slash. They are the ones Sony's software is documented to write: `B?DATA-SYSTEM`,
-//! `B?EXEC-SYSTEM`, `B?EXEC-DVDPLAYER`, `BWNETCNF` and `BWLINUX`, the `?` being the region.
+//! `B?EXEC-SYSTEM`, `B?EXEC-DVDPLAYER`, `BWNETCNF` and `BWLINUX`, the `?` being the region. And
+//! the ones homebrew installs beside them, which no game wrote either: Free McBoot's `BOOT`,
+//! `APPS` and `SYS-CONF`, and Open PS2 Loader's `OPL`.
 
 use one_saves::{Bundle, Game, Header, Part, PartKind};
 use ps2_memcard::{Capacity, CardBuilder, File, MemoryCard, Save};
@@ -126,9 +128,9 @@ pub fn read(bytes: &[u8], options: &CardOptions) -> Result<Bundle> {
         }
 
         // A directory is named for its game's serial only when it is a game's. One that is not,
-        // and is not the console's either — a homebrew loader's, or a game that named its folder
-        // its own way — is a save nothing identifies, and a save with no game has no `game` at
-        // all rather than an empty one, which the format refuses.
+        // and is not the card's own either (a game that named its folder its own way), is a save
+        // nothing identifies, and a save with no game has no `game` at all rather than an empty
+        // one, which the format refuses.
         let game = serial_from_name(&save.name).map(|serial| Game::default().serial(serial));
 
         // Each file is a part of the nested bundle, carrying its own directory entry. That is
@@ -190,7 +192,7 @@ pub fn read(bytes: &[u8], options: &CardOptions) -> Result<Bundle> {
     Ok(Bundle::new(card_header(Format::Ps2Card, card.capacity(), None, options), parts))
 }
 
-/// One of the console's folders as `system` parts: the directory, then each file in it.
+/// One of the card's own folders as `system` parts: the directory, then each file in it.
 ///
 /// The directory's part carries its entry and its place in the root, as a save's outer part does,
 /// and nothing else: its contents are the parts after it. A file's `path` is the directory's name
@@ -349,9 +351,9 @@ fn directories(bundle: &Bundle) -> Result<Vec<Save>> {
     Ok(directories)
 }
 
-/// Whether a directory in the root is one of the console's own rather than a game's.
+/// Whether a directory in the root belongs to the card rather than to a game.
 ///
-/// The ones Sony's software writes, and only those:
+/// The console's own, which Sony's software writes:
 ///
 /// - `B?DATA-SYSTEM`, the browser's: its play history, written each time it boots a disc, and
 ///   listed as "Your System Configuration".
@@ -367,14 +369,24 @@ fn directories(bundle: &Bundle) -> Result<Vec<Save>> {
 /// in ps2homebrew's OSD-Initialization-Libraries (`osd/common/OSDInit.c`), which reimplements it;
 /// the network settings' path and files are in ps2sdk's `netcnf.c`.
 ///
-/// A folder a homebrew loader keeps — Free McBoot's `BOOT` and `APPS`, OPL's `OPL` — is not here.
-/// No game wrote it either, but neither did the console, and the format has a word for a folder
-/// nothing identifies: a save with no game.
+/// And the ones homebrew installs beside them:
+///
+/// - `BOOT`, where Free McBoot puts uLaunchELF, as `BOOT.ELF`.
+/// - `APPS`, the folder Free McBoot makes for other programs, often empty.
+/// - `SYS-CONF`, Free McBoot's settings.
+/// - `OPL`, Open PS2 Loader's settings.
+///
+/// No game wrote these either, and Free McBoot's are one install with the exploit it puts in
+/// `B?EXEC-SYSTEM`. Carried as saves, they handed a consumer three games called `BOOT`, `APPS`
+/// and `SYS-CONF` holding a program and its settings, beside the half of the install that boots
+/// them carried as the card's own. A folder nothing identifies is still a save with no game: a
+/// game that named its folder its own way is somebody's progress.
 fn is_system_folder(name: &str) -> bool {
     const REGIONAL: [&str; 3] = ["DATA-SYSTEM", "EXEC-SYSTEM", "EXEC-DVDPLAYER"];
     const UNREGIONAL: [&str; 2] = ["BWNETCNF", "BWLINUX"];
+    const HOMEBREW: [&str; 4] = ["BOOT", "APPS", "SYS-CONF", "OPL"];
 
-    if UNREGIONAL.contains(&name) {
+    if UNREGIONAL.contains(&name) || HOMEBREW.contains(&name) {
         return true;
     }
     match name.as_bytes() {
@@ -500,13 +512,13 @@ mod tests {
     }
 
     /// A card with the network settings on it between two directories that are not the console's:
-    /// a game's save, and a homebrew loader's folder that names no game.
+    /// a game's save, and a folder a game named its own way, which names no game.
     fn card_with_network_settings() -> Vec<u8> {
         let mut builder = CardBuilder::new(Capacity::Mb8);
         for (name, files) in [
             ("BASLUS-20312", vec![file("BASLUS-20312", 1)]),
             ("BWNETCNF", vec![file("icon.sys", 2), file("BWNETCNF", 3)]),
-            ("OPL", vec![file("conf_opl.cfg", 4)]),
+            ("NOSERIAL", vec![file("progress.dat", 4)]),
         ] {
             builder.add(Save { name: name.into(), dirent: vec![0u8; ps2_memcard::ENTRY], files });
         }
@@ -530,7 +542,7 @@ mod tests {
                 (PartKind::System, Some("BWNETCNF"), Some(1)),
                 (PartKind::System, Some("BWNETCNF/icon.sys"), None),
                 (PartKind::System, Some("BWNETCNF/BWNETCNF"), None),
-                (PartKind::Bundle, Some("OPL"), Some(2)),
+                (PartKind::Bundle, Some("NOSERIAL"), Some(2)),
             ],
             "the root's order, the console's folder flattened into its entries"
         );
@@ -593,21 +605,81 @@ mod tests {
         ] {
             assert!(is_system_folder(name), "{name} is the console's");
         }
-        // A letter that is no region's, a name with something after it, and the folders a homebrew
-        // loader keeps, which no game wrote and no console did either.
-        for name in [
-            "BASLUS-20312",
-            "BXDATA-SYSTEM",
-            "BADATA-SYSTEMS",
-            "BDATA-SYSTEM",
-            "badata-system",
-            "BWNETCNF2",
-            "OPL",
-            "BOOT",
-            "SYS-CONF",
-        ] {
+        // A letter that is no region's, and a name with something after it.
+        for name in
+            ["BASLUS-20312", "BXDATA-SYSTEM", "BADATA-SYSTEMS", "BDATA-SYSTEM", "badata-system", "BWNETCNF2"]
+        {
             assert!(!is_system_folder(name), "{name} is not the console's");
         }
+    }
+
+    #[test]
+    fn homebrew_folders_are_told_apart_by_name() {
+        for name in ["BOOT", "APPS", "SYS-CONF", "OPL"] {
+            assert!(is_system_folder(name), "{name} is homebrew's");
+        }
+        // Exactly those names, as a directory entry spells them.
+        for name in ["boot", "BOOT2", "BOOTS", "APP", "SYS-CONF2", "OPL-", "SYSCONF"] {
+            assert!(!is_system_folder(name), "{name} is not homebrew's");
+        }
+    }
+
+    /// A card Free McBoot is installed on, its exploit in `BAEXEC-SYSTEM` and its folders beside
+    /// it with `APPS` left empty, Open PS2 Loader's settings, and one game.
+    fn card_with_free_mcboot() -> Vec<u8> {
+        let mut builder = CardBuilder::new(Capacity::Mb8);
+        for (name, files) in [
+            ("BAEXEC-SYSTEM", vec![file("osdmain.elf", 1)]),
+            ("BOOT", vec![file("BOOT.ELF", 2)]),
+            ("SYS-CONF", vec![file("FREEMCB.CNF", 3)]),
+            ("APPS", vec![]),
+            ("OPL", vec![file("conf_opl.cfg", 4)]),
+            ("BASLUS-20312", vec![file("BASLUS-20312", 5)]),
+        ] {
+            builder.add(Save { name: name.into(), dirent: vec![0u8; ps2_memcard::ENTRY], files });
+        }
+        builder.build().expect("builds")
+    }
+
+    /// Homebrew's folders are the card's own, as the console's are: the game is the only save,
+    /// and an empty folder, which a save cannot be, is kept as the card's too.
+    #[test]
+    fn homebrew_folders_are_system_parts_rather_than_saves() {
+        let bundle = read(&card_with_free_mcboot(), &CardOptions::default()).expect("reads");
+        bundle.validate().expect("a card with homebrew on it is a valid bundle");
+
+        let saves: Vec<Option<&str>> = bundle
+            .parts
+            .iter()
+            .filter(|part| part.kind == PartKind::Bundle)
+            .map(|part| part.path.as_deref())
+            .collect();
+        assert_eq!(saves, [Some("BASLUS-20312")], "the game is the only save");
+
+        let folders: Vec<Option<&str>> = bundle
+            .parts
+            .iter()
+            .filter(|part| part.kind == PartKind::System && part.slot.is_some())
+            .map(|part| part.path.as_deref())
+            .collect();
+        assert_eq!(
+            folders,
+            [Some("BAEXEC-SYSTEM"), Some("BOOT"), Some("SYS-CONF"), Some("APPS"), Some("OPL")],
+            "every folder the install wrote is the card's own, in the root's order"
+        );
+        assert!(
+            bundle.parts.iter().filter(|part| part.kind == PartKind::System).all(|part| part.game.is_none())
+        );
+    }
+
+    #[test]
+    fn a_free_mcboot_install_goes_back_where_it_was() {
+        let original = card_with_free_mcboot();
+        let bundle = read(&original, &CardOptions::default()).expect("reads");
+        let rebuilt = write(&bundle).expect("writes");
+
+        let directories = |image: &[u8]| MemoryCard::parse(image).unwrap().saves().unwrap();
+        assert_eq!(directories(&rebuilt), directories(&original));
     }
 
     #[test]
