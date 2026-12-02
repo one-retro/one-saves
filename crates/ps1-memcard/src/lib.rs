@@ -130,20 +130,24 @@ pub fn strip_container(bytes: &[u8]) -> Option<&[u8]> {
 /// A save is named region code, then the disc's product code, then whatever the game adds:
 /// `BASCUS-94163FF7-S01`. The middle ten characters are the serial.
 ///
+/// A game with PocketStation support writes a `P` where the product code's dash goes: Final
+/// Fantasy VIII's saves are `BASLUSP00892…`, Ridge Racer Type 4's `BASLUSP00797RR4_GAME`. The
+/// serial is still the one the disc prints, `SLUS-00892`, so that is what comes back, and a name
+/// read this way is never a name to write: the game looks for its saves by the `P`.
+///
 /// Note this is the *save's* product code and not necessarily the disc that wrote it. All three
 /// US discs of Final Fantasy VII carry the disc-1 code in the save name so every disc reads the
 /// same saves.
 #[must_use]
-pub fn serial_from_filename(name: &str) -> Option<&str> {
+pub fn serial_from_filename(name: &str) -> Option<String> {
     if name.len() < 12 || !name.is_char_boundary(2) || !name.is_char_boundary(12) {
         return None;
     }
-    let serial = &name[2..12];
-    let shape = serial.as_bytes();
+    let shape = &name.as_bytes()[2..12];
     let looks_right = shape[..4].iter().all(u8::is_ascii_uppercase)
-        && shape[4] == b'-'
+        && matches!(shape[4], b'-' | b'P')
         && shape[5..].iter().all(u8::is_ascii_digit);
-    looks_right.then_some(serial)
+    looks_right.then(|| format!("{}-{}", &name[2..6], &name[7..12]))
 }
 
 /// One save on a card.
@@ -421,11 +425,31 @@ mod tests {
 
     #[test]
     fn reads_a_serial_only_out_of_a_name_shaped_like_one() {
-        assert_eq!(serial_from_filename("BASCUS-94163FF7-S01"), Some("SCUS-94163"));
-        assert_eq!(serial_from_filename("BASLUS-00594"), Some("SLUS-00594"));
+        assert_eq!(serial_from_filename("BASCUS-94163FF7-S01").as_deref(), Some("SCUS-94163"));
+        assert_eq!(serial_from_filename("BASLUS-00594").as_deref(), Some("SLUS-00594"));
         assert_eq!(serial_from_filename("SHORT"), None);
         assert_eq!(serial_from_filename("not-a-serial-here"), None);
         // A multi-byte character across the slice boundary is not a panic.
         assert_eq!(serial_from_filename("é!SCUS-94163"), None);
+    }
+
+    /// The names are ones games with PocketStation support wrote: Final Fantasy VIII off a MemCard
+    /// PRO2, Ridge Racer Type 4 and Street Fighter Alpha 3 under emulators, and the Japanese and
+    /// European codes from a collection of downloaded cards.
+    #[test]
+    fn reads_the_discs_serial_out_of_a_pocketstation_name() {
+        for (name, serial) in [
+            ("BASLUSP00892042600", "SLUS-00892"),
+            ("BASLUSP00797RR4_GAME", "SLUS-00797"),
+            ("BASLUSP00821-ZERO3D", "SLUS-00821"),
+            ("BISLPSP01777", "SLPS-01777"),
+            ("BESCESP03043", "SCES-03043"),
+        ] {
+            assert_eq!(serial_from_filename(name).as_deref(), Some(serial), "{name}");
+        }
+        // A `P` and nothing else: another letter there, or a lower-case one, is no product code.
+        for name in ["BASLUSX00892042600", "BASLUSp00892042600", "BASLUS_00892042600"] {
+            assert_eq!(serial_from_filename(name), None, "{name}");
+        }
     }
 }

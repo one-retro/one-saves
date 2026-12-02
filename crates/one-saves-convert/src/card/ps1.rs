@@ -281,6 +281,22 @@ mod tests {
         builder.build().expect("builds")
     }
 
+    /// Final Fantasy VIII names its saves with the PocketStation's `P` where the dash goes. The
+    /// save names the disc's serial, and goes back onto a card under the name it came off with,
+    /// since that is the one the game looks for.
+    #[test]
+    fn a_pocketstation_save_names_the_discs_serial_and_keeps_its_own_name() {
+        let card = card_with(&[("BASLUSP00892042600", 1)]);
+        let bundle = read(&card, &CardOptions::default()).expect("reads");
+
+        assert_eq!(bundle.parts[0].game.as_ref().unwrap().serial.as_deref(), Some("SLUS-00892"));
+        assert_eq!(bundle.parts[0].path.as_deref(), Some("BASLUSP00892042600"));
+
+        let written = MemoryCard::parse(&write(&bundle).expect("writes")).expect("parses");
+        let names: Vec<&str> = written.saves().iter().map(|save| save.name.as_str()).collect();
+        assert_eq!(names, ["BASLUSP00892042600"]);
+    }
+
     #[test]
     fn reads_a_card_of_three_saves_two_for_one_game() {
         // The worked example from the Memory Cards specification.
