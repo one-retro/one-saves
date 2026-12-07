@@ -209,7 +209,7 @@ use crate::codec::{self, Fields, MAX_NESTING, Strictness};
 use crate::error::{Error, ErrorKind};
 use crate::extension::Extensions;
 use crate::hash::HashValue;
-use crate::model::{BoundTo, Game, Header, Part, PartKind, Source, UnknownKeys};
+use crate::model::{Aspect, BoundTo, Game, Header, Part, PartKind, Source, UnknownKeys};
 use crate::name::Slug;
 use crate::shape::Shape;
 use crate::validate::{self, Checker};
@@ -390,6 +390,8 @@ pub struct PartHead {
     pub binding: Option<Slug>,
     /// See [`Part::bound_to`].
     pub bound_to: Option<BoundTo>,
+    /// See [`Part::aspect`].
+    pub aspect: Option<Aspect>,
     /// How many bytes the payload comes to, which is what the [`Data`](Event::Data) that follow add
     /// up to.
     pub size: u64,
@@ -417,6 +419,7 @@ impl PartHead {
             system,
             binding,
             bound_to,
+            aspect,
             ..
         } = part;
         PartHead {
@@ -434,6 +437,7 @@ impl PartHead {
             system,
             binding,
             bound_to,
+            aspect,
             size: 0,
             unknown: UnknownKeys::new(),
             keys_after_payload: 0,
@@ -459,6 +463,7 @@ impl PartHead {
             system: self.system,
             binding: self.binding,
             bound_to: self.bound_to,
+            aspect: self.aspect,
             payload,
             extensions: tail.extensions,
             unknown,

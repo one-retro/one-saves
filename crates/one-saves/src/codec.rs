@@ -12,7 +12,7 @@ use crate::error::{Error, ErrorKind};
 use crate::extension::Extensions;
 use crate::hash::{HashAlgorithm, HashValue};
 use crate::model::{
-    BoundTo, Bundle, ByteOrder, Card, Game, GameId, Header, Origin, Part, PartKind, Recorded, Source,
+    Aspect, BoundTo, Bundle, ByteOrder, Card, Game, GameId, Header, Origin, Part, PartKind, Recorded, Source,
     TakenWith, UnknownKeys, WordSize,
 };
 use crate::name::{Name, ReverseDnsName, Slug};
@@ -265,6 +265,27 @@ fn want_uint(value: &CBOR, path: &str) -> Result<u64, Error> {
     match value.as_case() {
         CBORCase::Unsigned(n) => Ok(*n),
         _ => Err(Error::at(path, ErrorKind::Type { expected: "an unsigned integer" })),
+    }
+}
+
+/// Reads a ratio: `[width, height]`, both above zero and sharing no factor.
+fn want_aspect(value: &CBOR, path: &str) -> Result<Aspect, Error> {
+    let shape = || Error::at(path, ErrorKind::Type { expected: "`[width, height]`, each above zero" });
+    let items = value.as_array().ok_or_else(shape)?;
+    let [width, height] = items else { return Err(shape()) };
+    let (width, height) = (want_uint(width, path)?, want_uint(height, path)?);
+    if width == 0 || height == 0 {
+        return Err(shape());
+    }
+    Aspect::exactly(width, height)
+        .ok_or_else(|| Error::at(path, ErrorKind::AspectNotInLowestTerms { width, height }))
+}
+
+impl Aspect {
+    /// Writes the ratio as `[width, height]`.
+    #[must_use]
+    pub fn to_cbor(self) -> CBOR {
+        vec![CBOR::from(self.width()), CBOR::from(self.height())].into()
     }
 }
 
@@ -768,6 +789,7 @@ pub(crate) fn decode_part_keys(
     }
     let bound_to =
         fields.take(14).map(|v| decode_bound_to(&v, &format!("{path}.bound_to"), strictness)).transpose()?;
+    let aspect = fields.take(15).map(|v| want_aspect(&v, &format!("{path}.aspect"))).transpose()?;
 
     Ok(Part {
         id,
@@ -783,6 +805,7 @@ pub(crate) fn decode_part_keys(
         system,
         binding,
         bound_to,
+        aspect,
         payload: Vec::new(),
         extensions: Extensions::new(),
         unknown: UnknownKeys::new(),
@@ -1074,6 +1097,9 @@ impl Part {
         }
         if let Some(bound_to) = &self.bound_to {
             map.insert(14u64, bound_to.to_cbor());
+        }
+        if let Some(aspect) = self.aspect {
+            map.insert(15u64, aspect.to_cbor());
         }
         map.insert(-1i64, CBOR::to_byte_string(&self.payload));
         finish(map, &self.unknown, &self.extensions)

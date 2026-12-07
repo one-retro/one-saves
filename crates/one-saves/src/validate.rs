@@ -569,6 +569,13 @@ fn check_part_fields(part: &Part, header: &Header, path: &str) -> Result<(), Err
             ErrorKind::KeyNotOnPart { kind: kind_name(&part.kind), field: "system" },
         ));
     }
+    // `aspect` is how wide an image shows, so only a screenshot has one.
+    if part.aspect.is_some() && part.kind != PartKind::Screenshot {
+        return Err(Error::at(
+            path,
+            ErrorKind::KeyNotOnPart { kind: kind_name(&part.kind), field: "aspect" },
+        ));
+    }
     match part.kind {
         // Its media type is this format's by construction, and a binding belongs on the part
         // inside that holds the bound bytes.
@@ -1475,6 +1482,22 @@ mod tests {
         assert_eq!(
             screenshot(vec![screenshot_part(0).slot(1)]).validate().unwrap_err().kind(),
             &ErrorKind::KeyNotOnPart { kind: "screenshot", field: "slot" }
+        );
+    }
+
+    #[test]
+    fn only_a_screenshot_says_how_wide_it_shows() {
+        let four_by_three = crate::Aspect::new(4, 3);
+        let shot =
+            Bundle::new(Header::new(Shape::Screenshot), vec![screenshot_part(0).aspect(four_by_three)]);
+        shot.validate().unwrap();
+        let again = Bundle::from_slice(&shot.to_vec().unwrap()).unwrap();
+        assert_eq!(again.parts[0].aspect, four_by_three);
+
+        let save = Bundle::new(Header::new(Shape::Save), vec![Part::new(0, *b"SRAM").aspect(four_by_three)]);
+        assert_eq!(
+            save.validate().unwrap_err().kind(),
+            &ErrorKind::KeyNotOnPart { kind: "save", field: "aspect" }
         );
     }
 

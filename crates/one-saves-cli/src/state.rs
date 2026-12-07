@@ -72,6 +72,17 @@ fn core_from_folder(input: &Path) -> Option<&'static str> {
         .map(|core| core.slug)
 }
 
+/// `--aspect` is how wide a picture shows, so a file that is no picture has nothing it names.
+pub(crate) fn refuse_aspect(args: &Convert) -> Result<(), String> {
+    match args.aspect {
+        Some(_) => {
+            Err("--aspect is how wide a picture shows, and this file is neither a screenshot nor a state"
+                .into())
+        }
+        None => Ok(()),
+    }
+}
+
 pub(crate) fn convert(args: &Convert, kind: Kind, bytes: &[u8]) -> Fallible {
     #[cfg(feature = "states")]
     if args.in_game_save {
@@ -126,6 +137,7 @@ pub(crate) fn convert(args: &Convert, kind: Kind, bytes: &[u8]) -> Fallible {
                 game,
                 description: args.description.clone(),
                 taken_at,
+                aspect: args.aspect,
                 ..StateOptions::default()
             };
             let file = StateFile { bytes, name: &name, screenshot: thumbnail.as_deref() };
@@ -138,6 +150,7 @@ pub(crate) fn convert(args: &Convert, kind: Kind, bytes: &[u8]) -> Fallible {
                 game,
                 description: args.description.clone(),
                 taken_at,
+                aspect: args.aspect,
                 ..ScreenshotOptions::default()
             };
             screenshot::read(bytes, &options)?
@@ -175,6 +188,9 @@ pub(crate) fn convert(args: &Convert, kind: Kind, bytes: &[u8]) -> Fallible {
 /// Reads the in-game save a DeSmuME state holds into a save bundle of its own.
 #[cfg(feature = "states")]
 pub(crate) fn convert_in_game_save(args: &Convert, kind: Kind, bytes: &[u8]) -> Fallible {
+    if args.aspect.is_some() {
+        return Err("--aspect is how wide a picture shows, and --in-game-save makes a save".into());
+    }
     if kind != Kind::State(Emulator::Desmume) {
         return Err(format!(
             "--in-game-save reads the save out of a DeSmuME state, and this is a {}",

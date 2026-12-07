@@ -5,6 +5,7 @@ use std::fmt;
 use dcbor::{CBOR, Map};
 
 use super::{Extension, only_keys, want_map, want_uint};
+use crate::model::Aspect;
 use crate::name::ReverseDnsName;
 
 /// The image a console shows for a save, decoded to PNG.
@@ -20,8 +21,12 @@ use crate::name::ReverseDnsName;
 pub struct Icon {
     /// The frames in display order: one with no hold, or two or more each with one.
     pub frames: Vec<IconFrame>,
+    /// The ratio each frame shows at, width over height, where the producer knows it.
+    pub aspect: Option<Aspect>,
     /// The wider still image, where a format keeps one.
     pub banner: Option<Vec<u8>>,
+    /// The ratio the banner shows at. Only beside [`banner`](Self::banner).
+    pub banner_aspect: Option<Aspect>,
 }
 
 impl Icon {
@@ -31,7 +36,7 @@ impl Icon {
     /// are what keep to the schema.
     #[must_use]
     pub fn new(frames: Vec<IconFrame>) -> Self {
-        Icon { frames, banner: None }
+        Icon { frames, aspect: None, banner: None, banner_aspect: None }
     }
 
     /// A still icon: one frame, with no hold.
@@ -57,6 +62,20 @@ impl Icon {
     #[must_use]
     pub fn banner(mut self, png: Vec<u8>) -> Self {
         self.banner = Some(png);
+        self
+    }
+
+    /// States the ratio each frame shows at.
+    #[must_use]
+    pub fn aspect(mut self, aspect: impl Into<Option<Aspect>>) -> Self {
+        self.aspect = aspect.into();
+        self
+    }
+
+    /// States the ratio the banner shows at. It goes beside a banner, and is refused without one.
+    #[must_use]
+    pub fn banner_aspect(mut self, aspect: impl Into<Option<Aspect>>) -> Self {
+        self.banner_aspect = aspect.into();
         self
     }
 }
@@ -105,6 +124,12 @@ impl From<Icon> for CBOR {
         if let Some(banner) = icon.banner {
             map.insert(1u64, CBOR::to_byte_string(banner));
         }
+        if let Some(aspect) = icon.aspect {
+            map.insert(2u64, aspect.to_cbor());
+        }
+        if let Some(aspect) = icon.banner_aspect {
+            map.insert(3u64, aspect.to_cbor());
+        }
         map.into()
     }
 }
@@ -114,12 +139,19 @@ fn want_png(value: &CBOR) -> dcbor::Result<Vec<u8>> {
     if (1..=65_536).contains(&bytes.len()) { Ok(bytes.to_vec()) } else { Err(dcbor::Error::OutOfRange) }
 }
 
+/// `[width, height]`, above zero and in lowest terms.
+fn want_aspect(value: &CBOR) -> dcbor::Result<Aspect> {
+    let items = value.as_array().ok_or(dcbor::Error::WrongType)?;
+    let [width, height] = items else { return Err(dcbor::Error::OutOfRange) };
+    Aspect::exactly(want_uint(width)?, want_uint(height)?).ok_or(dcbor::Error::OutOfRange)
+}
+
 impl TryFrom<CBOR> for Icon {
     type Error = dcbor::Error;
 
     fn try_from(value: CBOR) -> dcbor::Result<Self> {
         let map = want_map(&value)?;
-        only_keys(map, &[0, 1])?;
+        only_keys(map, &[0, 1, 2, 3])?;
         let frames = map.get::<u64, CBOR>(0).ok_or(dcbor::Error::MissingMapKey)?;
         let frames = frames.as_array().ok_or(dcbor::Error::WrongType)?;
         if frames.is_empty() {
@@ -138,7 +170,14 @@ impl TryFrom<CBOR> for Icon {
                 }
             })
             .collect::<dcbor::Result<_>>()?;
-        Ok(Icon { frames, banner: map.get::<u64, CBOR>(1).map(|value| want_png(&value)).transpose()? })
+        let banner = map.get::<u64, CBOR>(1).map(|value| want_png(&value)).transpose()?;
+        let aspect = |key: u64| map.get::<u64, CBOR>(key).map(|value| want_aspect(&value)).transpose();
+        let banner_aspect = aspect(3)?;
+        // A ratio for a banner there is not says nothing.
+        if banner_aspect.is_some() && banner.is_none() {
+            return Err(dcbor::Error::MissingMapKey);
+        }
+        Ok(Icon { frames, aspect: aspect(2)?, banner, banner_aspect })
     }
 }
 
@@ -155,7 +194,9 @@ impl fmt::Debug for Icon {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Icon")
             .field("frames", &self.frames)
+            .field("aspect", &self.aspect)
             .field("banner", &self.banner.as_deref().map(Png))
+            .field("banner_aspect", &self.banner_aspect)
             .finish()
     }
 }
@@ -183,10 +224,16 @@ impl fmt::Display for Icon {
         if let Some((width, height)) = self.frames.first().and_then(|frame| dimensions(&frame.png)) {
             write!(f, ", {width}x{height}")?;
         }
+        if let Some(aspect) = self.aspect {
+            write!(f, " at {aspect}")?;
+        }
         if let Some(banner) = &self.banner {
             match dimensions(banner) {
                 Some((width, height)) => write!(f, ", banner {width}x{height}")?,
                 None => f.write_str(", banner")?,
+            }
+            if let Some(aspect) = self.banner_aspect {
+                write!(f, " at {aspect}")?;
             }
         }
         Ok(())
@@ -215,6 +262,30 @@ mod tests {
             format!("{:?}", icon.frames[0]),
             "IconFrame { png: <24 bytes of PNG>, hold_ms: Some(166) }"
         );
+    }
+
+    #[test]
+    fn says_how_wide_its_frames_and_banner_show_in_lowest_terms() {
+        let icon = Icon::still(png(16, 16))
+            .aspect(Aspect::new(4, 3))
+            .banner(png(96, 32))
+            .banner_aspect(Aspect::new(6, 2));
+        assert_eq!(Icon::try_from(CBOR::from(icon.clone())).unwrap(), icon);
+        assert_eq!(icon.to_string(), "1 frame, 16x16 at 4:3, banner 96x32 at 3:1");
+
+        let with = |key: u64, value: CBOR| {
+            let mut map = CBOR::from(Icon::still(png(16, 16)).banner(png(96, 32))).as_map().unwrap().clone();
+            map.insert(key, value);
+            Icon::try_from(CBOR::from(map))
+        };
+        let pair = |w: u64, h: u64| CBOR::from(vec![CBOR::from(w), CBOR::from(h)]);
+        assert!(with(2, pair(4, 3)).is_ok());
+        assert!(with(2, pair(8, 6)).is_err(), "not in lowest terms");
+        assert!(with(3, pair(4, 0)).is_err(), "a side of no length");
+        assert!(with(2, CBOR::from(vec![CBOR::from(4u64)])).is_err(), "one side");
+
+        let no_banner = Icon::still(png(16, 16)).banner_aspect(Aspect::new(3, 1));
+        assert!(Icon::try_from(CBOR::from(no_banner)).is_err(), "a banner's ratio with no banner");
     }
 
     #[test]

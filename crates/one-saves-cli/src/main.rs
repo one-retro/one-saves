@@ -153,6 +153,13 @@ struct Convert {
     #[cfg(feature = "rom")]
     #[arg(long, value_name = "CODE")]
     nds_game: Option<String>,
+    /// For a screenshot, or a state's, the ratio it shows at, width over height: `4:3`, or `256x224`
+    /// for a picture whose pixels are square, which comes to 8:7.
+    ///
+    /// Without it, a picture at its system's own frame size takes that system's ratio, such as 3:2
+    /// for a Game Boy Advance's 240 by 160, and any other has none. The image is never resampled.
+    #[arg(long, value_name = "RATIO")]
+    aspect: Option<one_saves::Aspect>,
     /// For a DeSmuME state, read the game's in-game save out of it as a save, rather than the state.
     ///
     /// The state holds the card's save memory inside the core's data, as it stood when the state
@@ -577,6 +584,7 @@ fn convert(args: Convert) -> Fallible {
         return state::convert(&args, kind, &bytes);
     }
     nds::refuse_in_game_save(&args)?;
+    state::refuse_aspect(&args)?;
 
     let profile = args.from.as_deref().and_then(one_saves_convert::profile);
     let format = match args.from.as_deref().and_then(Format::from_name) {
@@ -1818,6 +1826,9 @@ fn describe_part(part: &Part, indent: usize, depth: usize) {
     }
     if let Some(content_type) = &part.content_type {
         field(indent, "content type", &printable(content_type));
+    }
+    if let Some(aspect) = part.aspect {
+        field(indent, "shows at", &aspect.to_string());
     }
     if let Some(dirent) = &part.dirent {
         field(indent, "dirent", &shown_bytes(dirent));

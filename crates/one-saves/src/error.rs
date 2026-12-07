@@ -171,6 +171,17 @@ pub enum ErrorKind {
     /// the core, or the app where nothing runs one.
     StateLoadsIntoNothing,
 
+    /// An `aspect` whose two sides share a factor, such as `[8, 6]` for 4:3.
+    ///
+    /// A ratio has one spelling, its lowest terms, or one screenshot would have two content
+    /// hashes.
+    AspectNotInLowestTerms {
+        /// The width as written.
+        width: u64,
+        /// The height as written.
+        height: u64,
+    },
+
     /// A screenshot's `content_type` was neither `image/png` nor `image/jpeg`.
     ///
     /// Those are the two any image library reads. A producer encodes anything else as PNG.
@@ -455,6 +466,10 @@ impl fmt::Display for ErrorKind {
             ErrorKind::KeyNotOnPart { kind, field } => write!(f, "a `{kind}` part does not carry `{field}`"),
             ErrorKind::StateLoadsIntoNothing => {
                 f.write_str("names neither a `core` nor an `app`, so nothing says what the state loads into")
+            }
+            ErrorKind::AspectNotInLowestTerms { width, height } => {
+                let lowest = crate::Aspect::new(*width, *height).map(|a| a.to_string()).unwrap_or_default();
+                write!(f, "`[{width}, {height}]` is not in lowest terms; it is written {lowest}")
             }
             ErrorKind::ScreenshotType(found) => {
                 write!(f, "`{found}` is not a type a screenshot takes; it is `image/png` or `image/jpeg`")

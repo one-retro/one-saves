@@ -154,7 +154,7 @@
 //! feature switches on:
 //!
 //! ```toml
-//! one-saves = { version = "0.11", features = ["multithread"] }
+//! one-saves = { version = "0.12", features = ["multithread"] }
 //! ```
 //!
 //! Turn it on to hold a bundle across an `.await` in a future that has to be `Send`, or to move
@@ -187,7 +187,7 @@ pub use error::{Error, ErrorKind};
 pub use extension::{Extension, Extensions};
 pub use hash::{HashAlgorithm, HashError, HashValue};
 pub use model::{
-    BoundTo, Bundle, ByteOrder, Card, Game, GameId, Header, Origin, Part, PartKind, Recorded, Source,
+    Aspect, BoundTo, Bundle, ByteOrder, Card, Game, GameId, Header, Origin, Part, PartKind, Recorded, Source,
     TakenWith, UnknownKeys, WordSize,
 };
 pub use name::{Name, NameError, ReverseDnsName, Slug};
@@ -211,7 +211,7 @@ pub const EXTENSION: &str = "1saves";
 pub const MEDIA_TYPE: &str = "application/vnd.1saves+cbor";
 
 /// The version of the specification this crate implements.
-pub const SPEC_VERSION: &str = "0.11";
+pub const SPEC_VERSION: &str = "0.12";
 
 /// How long a part's `path` may run, in bytes.
 ///

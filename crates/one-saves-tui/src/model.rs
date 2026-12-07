@@ -73,6 +73,8 @@ pub struct IconFrame {
     /// A GameCube varies this per frame; a PlayStation keeps no timing of its own and leaves the
     /// rate to the console, which is why this is optional rather than defaulted at the source.
     pub hold_ms: Option<u64>,
+    /// The ratio the frame shows at, where the icon says: it is drawn stretched to it.
+    pub aspect: Option<one_saves::Aspect>,
 }
 
 /// A card, open and possibly edited.
@@ -419,5 +421,8 @@ fn read_label(save: &Bundle) -> Option<(String, Option<String>)> {
 /// The save's icon frames, from `x.1sav.icon`, in display order.
 fn read_icon(save: &Bundle) -> Vec<IconFrame> {
     let Some(icon) = save.header.extensions.get::<Icon>() else { return Vec::new() };
-    icon.frames.iter().map(|frame| IconFrame { png: frame.png.clone(), hold_ms: frame.hold_ms }).collect()
+    icon.frames
+        .iter()
+        .map(|frame| IconFrame { png: frame.png.clone(), hold_ms: frame.hold_ms, aspect: icon.aspect })
+        .collect()
 }

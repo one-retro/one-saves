@@ -218,6 +218,10 @@ pub struct StateOptions {
     pub taken_at: Option<i64>,
     /// What the state was taken with, beyond what the file records.
     pub taken_with: Option<TakenWith>,
+    /// The ratio the state's screenshot shows at. Without one, it is the ratio
+    /// [`native_aspect`](crate::screenshot::native_aspect) knows for the picture's size on the
+    /// state's system, if any.
+    pub aspect: Option<one_saves::Aspect>,
 }
 
 impl StateOptions {
@@ -288,12 +292,22 @@ pub struct Rebuilt {
 pub fn read(emulator: Emulator, file: &StateFile<'_>, options: &StateOptions) -> Result<Bundle> {
     #[cfg(feature = "states")]
     {
-        match emulator {
+        let mut bundle = match emulator {
             Emulator::RetroArch => retroarch::read(file, options),
             Emulator::Mgba => mgba::read(file, options),
             Emulator::DuckStation => duckstation::read(file, options),
             Emulator::Desmume => desmume::read(file, options),
+        }?;
+        let system = bundle.header.system.clone();
+        if let Some(picture) =
+            bundle.parts.iter_mut().find(|part| part.kind == one_saves::PartKind::Screenshot)
+        {
+            picture.aspect = options.aspect.or_else(|| {
+                let (width, height) = crate::screenshot::dimensions(&picture.payload)?;
+                crate::screenshot::native_aspect(system.as_ref()?.as_str(), width, height)
+            });
         }
+        Ok(bundle)
     }
     #[cfg(not(feature = "states"))]
     {

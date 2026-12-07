@@ -896,6 +896,11 @@ pub struct Part {
     ///
     /// Only beside [`binding`](Part::binding), and only with the identifiers that binding names.
     pub bound_to: Option<BoundTo>,
+    /// The ratio a screenshot shows at, width over height. Only on a `screenshot` part.
+    ///
+    /// The image keeps its own pixels: a SNES frame is 256 by 224 and showed at 4:3, so its part
+    /// holds the 256 by 224 image and `[4, 3]`. Absent means the producer does not know.
+    pub aspect: Option<Aspect>,
     /// The bytes, inline and uncompressed: the format compresses nothing.
     pub payload: Vec<u8>,
     /// Extension keys, flat alongside the integer ones.
@@ -923,6 +928,7 @@ impl Part {
             system: None,
             binding: None,
             bound_to: None,
+            aspect: None,
             payload: bytes,
             extensions: Extensions::new(),
             unknown: UnknownKeys::new(),
@@ -1016,6 +1022,13 @@ impl Part {
         self
     }
 
+    /// Sets the ratio a screenshot shows at.
+    #[must_use]
+    pub fn aspect(mut self, aspect: impl Into<Option<Aspect>>) -> Self {
+        self.aspect = aspect.into();
+        self
+    }
+
     /// Recomputes [`sha256`](Part::sha256) from the payload, for a caller that replaced it.
     pub fn rehash(&mut self) {
         self.sha256 = HashValue::sha256_of(&self.payload);
@@ -1101,9 +1114,89 @@ impl BoundTo {
     }
 }
 
+/// The ratio a picture shows at, as width over height in lowest terms: 4:3 and never 8:6.
+///
+/// Most systems these specs cover drew pixels that are not square, so a picture's own width and
+/// height do not say how wide it looked. A ratio has one spelling, or one screenshot would have
+/// two content hashes, so [`new`](Self::new) reduces what it is given and there is no other way to
+/// build one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Aspect {
+    width: u64,
+    height: u64,
+}
+
+impl Aspect {
+    /// The ratio of `width` to `height`, in lowest terms. `None` where either is zero, which is no
+    /// ratio.
+    #[must_use]
+    pub fn new(width: u64, height: u64) -> Option<Self> {
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let common = gcd(width, height);
+        Some(Aspect { width: width / common, height: height / common })
+    }
+
+    /// The ratio's width, in lowest terms.
+    #[must_use]
+    pub fn width(self) -> u64 {
+        self.width
+    }
+
+    /// The ratio's height, in lowest terms.
+    #[must_use]
+    pub fn height(self) -> u64 {
+        self.height
+    }
+
+    /// The ratio of exactly `width` to `height`, as a bundle spells it: `None` where either is
+    /// zero or the two share a factor, since those are no ratio and a second spelling of one.
+    pub(crate) fn exactly(width: u64, height: u64) -> Option<Self> {
+        Self::new(width, height).filter(|aspect| (aspect.width, aspect.height) == (width, height))
+    }
+}
+
+fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+impl std::fmt::Display for Aspect {
+    /// `4:3`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}", self.width, self.height)
+    }
+}
+
+impl std::str::FromStr for Aspect {
+    type Err = String;
+
+    /// `4:3`, `4/3` or `256x224`, each reduced to lowest terms.
+    fn from_str(text: &str) -> Result<Self, String> {
+        let wrong = || format!("`{text}` is not a ratio such as 4:3");
+        let (width, height) = text.split_once([':', '/', 'x']).ok_or_else(wrong)?;
+        let side = |side: &str| side.trim().parse::<u64>().map_err(|_| wrong());
+        Aspect::new(side(width)?, side(height)?).ok_or_else(|| format!("`{text}` has a side of no length"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ratio_has_one_spelling_its_lowest_terms() {
+        assert_eq!(Aspect::new(8, 6), Aspect::new(4, 3));
+        assert_eq!(Aspect::new(256, 224).map(|a| (a.width(), a.height())), Some((8, 7)));
+        assert_eq!((Aspect::new(0, 3), Aspect::new(4, 0)), (None, None));
+        assert_eq!((Aspect::exactly(4, 3), Aspect::exactly(8, 6)), (Aspect::new(4, 3), None));
+        assert_eq!("4:3".parse::<Aspect>().unwrap().to_string(), "4:3");
+        assert_eq!("240x160".parse::<Aspect>().unwrap().to_string(), "3:2");
+        assert!("4:0".parse::<Aspect>().is_err() && "wide".parse::<Aspect>().is_err());
+    }
 
     #[test]
     fn an_unknown_kind_is_handled_as_aux() {

@@ -87,7 +87,9 @@ pub struct App {
     /// How the terminal draws pictures, decided once at startup.
     picker: Picker,
     /// The decoded icon for what is showing, keyed by card, save and frame.
-    icon: Option<(usize, usize, usize, StatefulProtocol)>,
+    /// The decoded icon for what is showing, keyed by card, save and frame, with how wide it is
+    /// drawn in pixels.
+    icon: Option<(usize, usize, usize, StatefulProtocol, u32)>,
     /// Which frame of the selected save's icon is showing.
     frame: usize,
     /// When it started showing, which is what the next one waits on.
@@ -591,13 +593,18 @@ impl App {
         let Some(entry) = entries.get(index) else { return };
 
         let showing = if entry.icon.is_empty() { 0 } else { self.frame % entry.icon.len() };
-        if self.icon.as_ref().map(|(card, save, at, _)| (*card, *save, *at))
+        if self.icon.as_ref().map(|(card, save, at, ..)| (*card, *save, *at))
             != Some((self.focus, index, showing))
         {
-            self.icon =
-                entry.icon.get(showing).and_then(|icon| image::load_from_memory(&icon.png).ok()).map(
-                    |small| (self.focus, index, showing, self.picker.new_resize_protocol(blow_up(&small))),
-                );
+            self.icon = entry
+                .icon
+                .get(showing)
+                .and_then(|icon| Some((image::load_from_memory(&icon.png).ok()?, icon.aspect)))
+                .map(|(small, aspect)| {
+                    let big = blow_up(&small, aspect);
+                    let width = big.width();
+                    (self.focus, index, showing, self.picker.new_resize_protocol(big), width)
+                });
         }
 
         let (cell_width, cell_height) = self.picker.font_size();
@@ -610,8 +617,9 @@ impl App {
             .direction(Direction::Vertical)
             .constraints([Constraint::Length(picture), Constraint::Min(0)])
             .split(inner);
-        if let Some((_, _, _, protocol)) = self.icon.as_mut() {
-            let area = Rect { width: ICON_PIXELS.div_ceil(cell_width.max(1)).min(inner.width), ..rows[0] };
+        if let Some((_, _, _, protocol, width)) = self.icon.as_mut() {
+            let width = u16::try_from(*width).unwrap_or(u16::MAX);
+            let area = Rect { width: width.div_ceil(cell_width.max(1)).min(inner.width), ..rows[0] };
             frame.render_stateful_widget(StatefulImage::default(), area, protocol);
         }
 
@@ -789,16 +797,26 @@ fn hue(index: usize) -> Color {
 /// A whole number matters: at 8x every source pixel is an 8x8 square, where at 7.5x some are eight
 /// wide and some seven, and a 16x16 picture drawn that way looks subtly wrong in a way that reads
 /// as a bad decoder rather than as a scaled image. Nearest-neighbour for the same reason.
-fn blow_up(image: &image::DynamicImage) -> image::DynamicImage {
+///
+/// Where the icon says the ratio it shows at, it is stretched across to it, as the console's
+/// screen stretched it; its height stays what the whole-number scale made it.
+fn blow_up(image: &image::DynamicImage, aspect: Option<one_saves::Aspect>) -> image::DynamicImage {
     use image::GenericImageView as _;
 
     let (width, height) = image.dimensions();
     let longest = width.max(height).max(1);
     let scale = (u32::from(ICON_PIXELS) / longest).max(1);
-    if scale == 1 {
+    let (width, height) = (width * scale, height * scale);
+    let width = aspect
+        .and_then(|aspect| {
+            let stretched = u64::from(height) * aspect.width() / aspect.height();
+            u32::try_from(stretched).ok().filter(|&w| w > 0 && w <= 4 * u32::from(ICON_PIXELS))
+        })
+        .unwrap_or(width);
+    if (width, height) == image.dimensions() {
         return image.clone();
     }
-    image.resize_exact(width * scale, height * scale, image::imageops::FilterType::Nearest)
+    image.resize_exact(width, height, image::imageops::FilterType::Nearest)
 }
 
 /// Fits a title to a column count, padding it out to exactly that.

@@ -14,7 +14,7 @@ card.mcr -> card.1saves (PS1 memory card, 2 save(s), 58034 bytes)
 
 $ 1saves inspect card.1saves
 card.1saves
-  58034 bytes, spec version 0.11
+  58034 bytes, spec version 0.12
   shape        card
   system       psx (PlayStation)
   card         ps1-mc, capacity 131072 bytes
@@ -207,6 +207,12 @@ A PNG or a JPEG on its own converts to a `screenshot` bundle, kept exactly as it
 other image would have to be encoded as PNG first, which is a choice of the producer's rather than
 something a converter should do quietly, so it is refused.
 
+A screenshot, on its own or a state's, also says the ratio it showed at, since most of these systems
+drew pixels that are not square. A picture at its system's own frame size takes that system's ratio:
+3:2 for a Game Boy Advance's 240 by 160, 10:9 for a Game Boy's 160 by 144, 4:3 for a SNES's 256 by
+224. Any other size may be an image the emulator already stretched, so it gets no ratio unless
+`--aspect` gives one (`--aspect 4:3`). The image itself is never resampled.
+
 ## Clock state
 
 Emulators append real-time-clock state to the saves of cartridges that have a clock — the Game Boy
@@ -382,8 +388,8 @@ original file again puts it right.
 
 ## Conformance
 
-`one-saves` passes the [conformance corpus][corpus] published alongside the specification: all 56
-valid cases, all 8 round-trip ones and all 156 invalid ones, vendored under
+`one-saves` passes the [conformance corpus][corpus] published alongside the specification: all 57
+valid cases, all 8 round-trip ones and all 160 invalid ones, vendored under
 [`crates/one-saves/tests/conformance/`](crates/one-saves/tests/conformance).
 
 A green corpus run is deliberately not full coverage, and its README says so. The four properties
@@ -447,7 +453,7 @@ is what CI checks. Nothing at build time needs either form.
 
 ## Status
 
-Tracking version 0.11 of the specification, which is **not yet stabilized**. Until the spec reaches
+Tracking version 0.12 of the specification, which is **not yet stabilized**. Until the spec reaches
 1.0, breaking changes happen in place under the same bundle tag.
 
 ## License

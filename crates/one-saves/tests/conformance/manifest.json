@@ -1,11 +1,11 @@
 {
   "corpus": "Universal Saves Format conformance cases",
-  "spec_version": "0.11",
+  "spec_version": "0.12",
   "generated_from": "test/bundles.js",
   "counts": {
-    "valid": 56,
+    "valid": 57,
     "round-trip": 8,
-    "invalid": 156
+    "invalid": 160
   },
   "cases": [
     {
@@ -394,6 +394,13 @@
       "note": "A screenshot on its own, linked to its game and the emulator that took it. PPSSPP writes JPEG, and it stays JPEG: encoding it again could not get back what the first encode dropped."
     },
     {
+      "name": "screenshot-with-aspect",
+      "expect": "valid",
+      "file": "valid/screenshot-with-aspect.cbor",
+      "sha256": "567a9bcb86792cd11d3981503e861d283bf269b21f1bcaf2b8da06dbb5d50c34",
+      "note": "A SNES frame is 256 by 224 pixels, and a TV showed it at 4:3. The image keeps its own pixels, and `aspect` says how wide to show them."
+    },
+    {
       "name": "collection-of-one-game",
       "expect": "valid",
       "file": "valid/collection-of-one-game.cbor",
@@ -404,7 +411,7 @@
       "name": "part-unknown-integer-key",
       "expect": "round-trip",
       "file": "round-trip/part-unknown-integer-key.cbor",
-      "sha256": "51ee08e34ff67c16f624935e4e6b26ae0b61423be8b334de5d1a6881b9b59c35",
+      "sha256": "4adcab53475d62da5a6bb59f86fb96a69f4584e8b188b948f54f8c16722d35ae",
       "note": "An integer key nobody has assigned yet, on a part and on the header."
     },
     {
@@ -913,6 +920,30 @@
       "note": "A screenshot bundle is one image. Two images are two bundles, which a collection can hold together."
     },
     {
+      "name": "aspect-on-a-save-part",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/aspect-on-a-save-part.cbor",
+      "sha256": "07891e6f7767bf9a6bb3cfc52d5833a9c35dc122a3cd2459bdc5ed13cfe8a261",
+      "note": "`aspect` is how wide an image shows, so it sits on a screenshot alone, and a side of no length is no ratio."
+    },
+    {
+      "name": "aspect-with-zero-height",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/aspect-with-zero-height.cbor",
+      "sha256": "43c99cf8992087b4aedb0468e2679eefcba481967799849949e55a7fec532a22",
+      "note": "`aspect` is how wide an image shows, so it sits on a screenshot alone, and a side of no length is no ratio."
+    },
+    {
+      "name": "aspect-with-one-side",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/aspect-with-one-side.cbor",
+      "sha256": "49c7a7fdc90ed2382b94249a10827f5bdff152d2c95a33da2cf10c5510df8d17",
+      "note": "`aspect` is how wide an image shows, so it sits on a screenshot alone, and a side of no length is no ratio."
+    },
+    {
       "name": "system-part-in-a-save",
       "expect": "invalid",
       "rejected_by": "schema",
@@ -1359,6 +1390,14 @@
       "file": "invalid/nested-bundle-not-canonical.cbor",
       "sha256": "c1f65fec2a1c95c1d007db587b68c76b1f7085b03d98a52632467eab611ba586",
       "note": "The encoding rules hold at every depth. This card's save sets its part's `id` in two bytes where one does, and the outer `sha256` is over those bytes, so only the encoding is wrong."
+    },
+    {
+      "name": "aspect-not-in-lowest-terms",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/aspect-not-in-lowest-terms.cbor",
+      "sha256": "8fc8241def3e6a749bfe19d18f3fa98653c133766a2a41a53b7d880e74480e04",
+      "note": "A ratio has one spelling, its lowest terms, or one screenshot would have two content hashes."
     },
     {
       "name": "bundle-part-payload-not-a-bundle",

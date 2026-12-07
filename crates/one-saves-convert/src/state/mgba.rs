@@ -611,6 +611,19 @@ mod tests {
     }
 
     #[test]
+    fn a_gba_screen_shows_at_3_2_unless_the_caller_says_otherwise() {
+        let file = pack_png(&screen(), &gba_data(), &[]).unwrap();
+        let state = StateFile { bytes: &file, name: "game.ss1", screenshot: None };
+        let aspect = |options: &StateOptions| {
+            let bundle = crate::state::read(crate::state::Emulator::Mgba, &state, options).unwrap();
+            bundle.parts.iter().find(|part| part.kind == PartKind::Screenshot).unwrap().aspect
+        };
+        assert_eq!(aspect(&StateOptions::default()), one_saves::Aspect::new(3, 2));
+        let told = StateOptions { aspect: one_saves::Aspect::new(16, 9), ..StateOptions::default() };
+        assert_eq!(aspect(&told), one_saves::Aspect::new(16, 9));
+    }
+
+    #[test]
     fn a_png_state_splits_into_its_parts_and_packs_back() {
         let save = vec![0xA5; 0x20000];
         let cheats = "!GSAv1\n# Infinite money\nD8BAE4D9 4864DCE5\n";
