@@ -267,7 +267,7 @@ fn utc_offset(text: &str) -> Result<i32, String> {
         let digits: String = rest.chars().filter(|c| *c != ':').collect();
         let (hours, minutes) = match digits.len() {
             2 => (digits.as_str(), "0"),
-            4 => digits.split_at(2),
+            4 if digits.is_ascii() => digits.split_at(2),
             _ => return Err(format!("{text:?} is not an offset such as -08:00, +09:00 or -28800")),
         };
         let parse = |part: &str| part.parse::<i64>().map_err(|_| format!("{text:?} is not an offset"));
@@ -2238,6 +2238,14 @@ fn profiles() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_offset_reads_in_each_spelling_and_refuses_the_rest() {
+        assert_eq!(utc_offset("+09:00"), Ok(32_400));
+        assert_eq!(utc_offset("-28800"), Ok(-28_800));
+        // Four bytes, with a character a split at 2 would cut.
+        assert!(utc_offset("+1\u{e9}1").is_err());
+    }
 
     #[test]
     fn a_reader_is_an_app_first_and_a_core_otherwise() {

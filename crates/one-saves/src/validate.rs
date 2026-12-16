@@ -1452,10 +1452,9 @@ fn is_canonical_language(tag: &str) -> bool {
     if let Some(script) = next
         && script.len() == 4
     {
-        let (first, rest) = script.split_at(1);
-        if !first.bytes().all(|byte| byte.is_ascii_uppercase())
-            || !rest.bytes().all(|byte| byte.is_ascii_lowercase())
-        {
+        // Read as bytes, since a slice of the text could split a character.
+        let (first, rest) = script.as_bytes().split_at(1);
+        if !first.iter().all(u8::is_ascii_uppercase) || !rest.iter().all(u8::is_ascii_lowercase) {
             return false;
         }
         next = subtags.next();
@@ -2408,7 +2407,8 @@ mod tests {
         with(TakenWith::default().language("zh-Hans-CN")).expect("a script and a region");
         with(TakenWith::default().language("es-419")).expect("a numeric region");
         with(TakenWith::default().firmware(Recorded::Unknown)).expect("firmware nobody could name");
-        for tag in ["EN-us", "en-us", "en_US", "zh-hans", "en-US-x-private", "e", ""] {
+        // `zh-\u{e9}ab` has a script of four bytes whose first character is two of them.
+        for tag in ["EN-us", "en-us", "en_US", "zh-hans", "en-US-x-private", "e", "", "zh-\u{e9}ab"] {
             assert!(
                 matches!(
                     with(TakenWith::default().language(tag)).unwrap_err().kind(),

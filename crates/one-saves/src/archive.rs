@@ -1373,11 +1373,12 @@ fn is_edtf_date(text: &str) -> bool {
     let parts: Vec<&str> = date.split('-').collect();
     match parts.as_slice() {
         // A year, or one with its last digit or two unknown, which then names no month.
+        // Read as bytes, since a slice of the text could split a character.
         [year] => {
-            year.len() == 4
-                && (digits(year)
-                    || (digits(&year[..3]) && &year[3..] == "X")
-                    || (digits(&year[..2]) && &year[2..] == "XX"))
+            let year = year.as_bytes();
+            let known =
+                |n: usize| year[..n].iter().all(u8::is_ascii_digit) && year[n..].iter().all(|&b| b == b'X');
+            year.len() == 4 && (known(4) || known(3) || known(2))
         }
         [year, rest @ ..] if year.len() == 4 && digits(year) => match rest {
             [m] => month(m) || *m == "XX",
@@ -1463,6 +1464,9 @@ mod tests {
             "1999?~",
             "1999 ",
             "1998/2001/2002",
+            // Four bytes, with a character a slice at 2 or 3 would split.
+            "12\u{e9}",
+            "1\u{e9}X",
         ] {
             assert!(!is_edtf(bad), "{bad}");
         }
