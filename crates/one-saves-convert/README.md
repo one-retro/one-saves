@@ -10,6 +10,7 @@ real hardware.
 | Flat cartridge saves | `.srm` `.sav` `.eep` `.fla` `.sa1` | — | always |
 | Sega CD backup RAM | `.brm` | — | always |
 | DS card saves: the chip, DeSmuME's `.dsv`, SkyEmu's, Action Replay DS, no$gba and DSXS files, a DraStic state's | `.sav` `.srm` `.dsv` `.duc` `.dss` | — | always; DSXS and DraStic, `nds-zlib` |
+| 3DS saves: a save manager's or an emulator's files, a card's save memory, a console's SD files, in `three_ds` | a folder; `.sav` for a card | — | always |
 | 64DD disk saves | `.ram`, or a whole disk: `.ndd` `.ndr` `.disk` `.disk_save` | [`n64dd-disk`](https://docs.rs/n64dd-disk) | always |
 | PS1 memory cards | `.mcr` `.mcd` `.gme` `.vgs` `.vmp` | [`ps1-memcard`](https://docs.rs/ps1-memcard) | `ps1` |
 | N64 Controller Paks, of one bank or many | `.mpk` `.pak` | [`n64-cpak`](https://docs.rs/n64-cpak) | `n64` |
@@ -47,6 +48,14 @@ only for a core that keeps the chip at its own length (melonDS, melonDS DS and N
 chip half as long could have made the file: one whose upper half is erased, or repeats its lower,
 could be either. A file it cannot tell the chip of, such as SkyEmu's 8 MiB, is carried as it came,
 as an `aux` part, and so is a NAND card's.
+
+A 3DS save reaches a producer in one of three forms, and `three_ds` reads and writes each as it
+came. `read_backup` takes the decrypted files of the save archive and extdata, as Checkpoint, JKSM,
+Citra and Azahar keep them, with the archives' formats, empty directories and secure value where
+the caller has them. `read_dump` takes a game card's save memory and the encrypted files off a
+console's SD card, which it binds to that console by the `<id0>` in their path. Nothing here turns
+one form into another: that takes the console's keys. The crate touches no file system, so a
+caller walks the folder and hands over each file with its path.
 
 Also here: ROM header parsing for Game Boy, GBC, GBA, N64, DS, SNES, NES and Mega Drive; DAT catalog
 resolution in both the Logiqx XML and ClrMamePro shapes; and emulator profiles, so `--from mgba`

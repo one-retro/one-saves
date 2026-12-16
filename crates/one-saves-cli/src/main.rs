@@ -12,6 +12,7 @@ use one_saves_convert::{Format, Profile, card, detect, n64dd, raw};
 mod n64;
 mod nds;
 mod state;
+mod three_ds;
 
 /// Move retro saves and memory cards in and out of the Universal Saves Format.
 #[derive(Parser)]
@@ -181,6 +182,17 @@ struct Convert {
     /// gives the save a content hash that changes every time the clock does.
     #[arg(long)]
     keep_rtc_inline: bool,
+    /// For a folder of a 3DS save's files, which archive it holds: `savedata`, the game's save
+    /// archive, or `extdata`.
+    ///
+    /// Without it, the folders above say: JKSM's `Saves` and `ExtData`, Checkpoint's `saves` and
+    /// `extdata`, an emulator's `title` and `extdata`.
+    #[arg(long, value_name = "ARCHIVE")]
+    archive: Option<three_ds::ArchiveArg>,
+    /// For a folder of a 3DS game's save archive, the folder of its extdata, carried beside it in
+    /// one bundle.
+    #[arg(long, value_name = "DIR")]
+    extdata: Option<PathBuf>,
     /// Overwrite the output if it exists.
     #[arg(long)]
     force: bool,
@@ -343,7 +355,8 @@ type Fallible = Result<(), Box<dyn std::error::Error>>;
 
 fn run(cli: Cli) -> Fallible {
     match cli.command {
-        Command::Convert(args) => convert(*args),
+        // A 3DS save is a folder of files, or a card's memory `--system` names, and goes its own way.
+        Command::Convert(args) => three_ds::convert(&args).unwrap_or_else(|| convert(*args)),
         Command::Extract(args) => extract(args),
         Command::New(args) => new_card(&args),
         Command::Inspect(args) => inspect(&args.file),
@@ -1178,6 +1191,11 @@ fn extract(args: Extract) -> Fallible {
     // A state rebuilds as its emulator's file, and a screenshot comes out as its image.
     if matches!(bundle.shape(), one_saves::Shape::State | one_saves::Shape::Screenshot) {
         return state::extract(&args, &bundle);
+    }
+
+    // A 3DS save is a folder of files, or a card's memory and the SD files beside it.
+    if let Some(form) = one_saves_convert::three_ds::form_of(&bundle) {
+        return three_ds::extract(&args, &bundle, form);
     }
 
     // A drive's disk and clock, and a Saturn's three files, are written as their emulators keep

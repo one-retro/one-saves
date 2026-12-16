@@ -62,6 +62,19 @@ $ 1saves extract "Explorers of Sky.1saves" --to retroarch --core desmume
 Explorers of Sky.1saves -> Explorers of Sky.dsv (save for DeSmuME in RetroArch, 262266 bytes)
 ```
 
+A 3DS save is a folder. One a save manager backed up is read as the archive the folders above it
+name, JKSM's `Saves` or `ExtData` and Checkpoint's `saves` or `extdata`, and `--extdata` carries
+the extdata beside the save archive. A folder off a console's SD card, under `Nintendo 3DS`, is
+kept encrypted and bound to that console. A card's save memory is a file `--system 3ds` names.
+`extract` writes each back as the folders it came in:
+
+```console
+$ 1saves convert "JKSV/Saves/Dragon Quest VIII/2034.02.05_14.21.48" \
+    --extdata "JKSV/ExtData/Dragon Quest VIII/2034.02.05_14.21.48" -o dq8.1saves
+$ 1saves extract dq8.1saves -o dq8
+dq8.1saves -> dq8 (3DS save, 2 file(s))
+```
+
 An Action Replay DS file, DeSmuME's `.dsv`, a no$gba or DSXS file and a DraStic state are known
 by what they open or end with. A DeSmuME state converts as a state; `--in-game-save` reads the save
 inside it instead.

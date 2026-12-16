@@ -13,7 +13,7 @@
 //! clock under it — the cartridges' [`RtcHuc3`], [`RtcJoybus`], [`RtcMbc3`], [`RtcRtc4513`],
 //! [`RtcS3511a`], [`RtcSrtc`], [`RtcTc8521`] and [`RtcTpp1`], and the consoles' and the 64DD
 //! drive's [`RtcSmpc`], [`RtcUpd4990a`] and [`RtcN64dd`] — [`N64`] for an N64 cartridge's save
-//! chip, and [`CheatsMgba`] for the cheats mGBA keeps in a state; and so does 1retro's [`Forge`].
+//! chip, [`ThreeDs`] for what a console needs to rebuild a 3DS save's archives, and [`CheatsMgba`] for the cheats mGBA keeps in a state; and so does 1retro's [`Forge`].
 //! Any other producer's key is a type of its own implementing the same trait.
 //!
 //! The rules an extension's page states bind producers alone. A decoder keeps every value it
@@ -50,6 +50,7 @@ mod icon;
 mod label;
 mod n64;
 mod rtc;
+mod three_ds;
 mod time;
 
 pub use cheats_mgba::{CheatSet, CheatsMgba};
@@ -64,6 +65,7 @@ pub use rtc::{
     Rtc, RtcHuc3, RtcJoybus, RtcMbc3, RtcN64dd, RtcRtc4513, RtcS3511a, RtcSmpc, RtcSrtc, RtcTc8521, RtcTpp1,
     RtcUpd4990a, S3511aAlarm,
 };
+pub use three_ds::{ThreeDs, ThreeDsArchive, ThreeDsFormat};
 pub use time::Civil;
 
 /// A typed value for one extension key.
@@ -139,7 +141,7 @@ type Decoder = fn(&CBOR) -> Option<Box<dyn Erased>>;
 /// The type this crate has for a key, so a value read off the wire can be shown without a caller
 /// naming its type.
 fn known(key: &ReverseDnsName) -> Option<Decoder> {
-    let known: [(ReverseDnsName, Decoder); 20] = [
+    let known: [(ReverseDnsName, Decoder); 21] = [
         (Rtc::KEY, decode::<Rtc>),
         (RtcHuc3::KEY, decode::<RtcHuc3>),
         (RtcJoybus::KEY, decode::<RtcJoybus>),
@@ -160,6 +162,7 @@ fn known(key: &ReverseDnsName) -> Option<Decoder> {
         (N64::KEY, decode::<N64>),
         (CheatsMgba::KEY, decode::<CheatsMgba>),
         (Forge::KEY, decode::<Forge>),
+        (ThreeDs::KEY, decode::<ThreeDs>),
     ];
     known.into_iter().find(|(name, _)| name == key).map(|(_, decoder)| decoder)
 }

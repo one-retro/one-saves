@@ -131,6 +131,7 @@ Each crate's README has the detail.
 | Flat cartridge saves | `.srm` `.sav` `.eep` `.fla` `.sa1` | yes |
 | Sega CD backup RAM | `.brm` | yes, whole |
 | DS card saves: the chip, DeSmuME's, SkyEmu's, Action Replay DS, no$gba and DSXS files, and a DraStic state's | `.sav` `.srm` `.dsv` `.duc` `.dss` | yes, for the six libretro cores; the others read |
+| 3DS saves: JKSM's, Checkpoint's, Citra's and Azahar's folders, a card's save memory, a console's SD files | a folder; `.sav` with `--system 3ds` | yes, as the folders they came in |
 | PS1 memory cards | `.mcr` `.mcd` `.gme` `.vgs` `.vmp` | yes |
 | N64 Controller Paks | `.mpk` `.pak` | yes |
 | GameCube memory cards | `.raw` `.gcp` | yes |

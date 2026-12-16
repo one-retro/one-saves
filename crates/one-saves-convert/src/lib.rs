@@ -17,6 +17,7 @@
 //! | PS2 memory cards (`.ps2`, with or without ECC) | [`ps2_memcard`] | `ps2` |
 //! | Neo Geo memory cards and a Neo Geo CD's memory (`.neo`, bare or in a MiSTer save) | [`neogeo_memcard`] | `neogeo` |
 //! | Saturn backup RAM (`.bkr`, `.bcr`), and Mednafen's three files a game as a device | [`saturn_backup`] | `saturn`; a gzipped cart, `saturn-gzip` |
+//! | 3DS saves: a save manager's or an emulator's files, a card's save memory, a console's SD files, in [`three_ds`] | — | always |
 //! | RetroArch, mGBA and DuckStation save states, in [`state`] | — | `states` |
 //! | Screenshots on their own (`.png`, `.jpg`), in [`screenshot`] | — | always |
 //!
@@ -65,7 +66,7 @@
 //! | `zstd` (off) | The states an emulator compresses with zstd; brings `states` | `zstd`, and the C library it compiles |
 //! | `multithread` (off) | Forwarded to [`one_saves`]: `Arc` rather than `Rc` under `dcbor` | nothing |
 //!
-//! Flat saves, 64DD disks, DS saves, detection, profiles and [`rtc`] are always present: they are what this
+//! Flat saves, 64DD disks, DS and 3DS saves, detection, profiles and [`rtc`] are always present: they are what this
 //! crate is, and they depend on nothing but [`one_saves`] and [`n64dd_disk`].
 //!
 //! [`Format`] keeps every variant whichever card features are on, so a downstream `match` compiles
@@ -113,6 +114,7 @@ pub mod rom;
 pub mod rtc;
 pub mod screenshot;
 pub mod state;
+pub mod three_ds;
 
 pub use card::CardOptions;
 pub use detect::{Format, detect};
