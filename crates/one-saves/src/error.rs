@@ -431,6 +431,28 @@ pub enum ErrorKind {
     /// cut, or a NAND card's, which this version does not carry as a save.
     NdsWrongLength(usize),
 
+    /// A part of a 3DS save broke a rule of the form its role puts it in.
+    ThreeDsForm {
+        /// The form: `files`, `card` or `SD files`.
+        form: &'static str,
+        /// What it did.
+        why: &'static str,
+    },
+
+    /// A 3DS save held a part in the files form beside one in another form.
+    ///
+    /// Each is a whole save on its own, so a consumer would hold two copies of one save and
+    /// nothing saying which is current.
+    ThreeDsFormsMixed {
+        /// The `id` of the first part in a form the second's is not.
+        first: u64,
+        /// The `id` of the second.
+        second: u64,
+    },
+
+    /// A save whose game has a `3ds` medium named a system other than `3ds` or `new-3ds`, or none.
+    ThreeDsMediumOnAnotherSystem(Option<String>),
+
     /// A `bundle` part's payload did not decode as a bundle.
     NestedPayloadNotABundle(Box<Error>),
 
@@ -685,6 +707,17 @@ impl fmt::Display for ErrorKind {
             ErrorKind::NdsWrongLength(len) => {
                 write!(f, "runs {len} bytes, which is no DS game card's save chip")
             }
+            ErrorKind::ThreeDsForm { form, why } => {
+                write!(f, "a part of a 3DS save in the {form} form {why}")
+            }
+            ErrorKind::ThreeDsFormsMixed { first, second } => write!(
+                f,
+                "parts {first} and {second} hold one 3DS save twice: the files form never sits beside another"
+            ),
+            ErrorKind::ThreeDsMediumOnAnotherSystem(system) => match system {
+                Some(system) => write!(f, "names `{system}`, though its game's medium is a 3DS one"),
+                None => f.write_str("names no system, though its game's medium is a 3DS one"),
+            },
             ErrorKind::NestedPayloadNotABundle(source) => {
                 write!(f, "carries kind `bundle` but its payload is not one: {source}")
             }

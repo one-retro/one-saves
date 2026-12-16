@@ -3,9 +3,9 @@
   "spec_version": "0.13",
   "generated_from": "test/bundles.js",
   "counts": {
-    "valid": 79,
+    "valid": 85,
     "round-trip": 18,
-    "invalid": 245
+    "invalid": 258
   },
   "cases": [
     {
@@ -224,6 +224,48 @@
       "file": "valid/nds-card-unknown-chip.cbor",
       "sha256": "3078a49fa22a668482c9530be6bfd99f924200379bc8352d0aca71b0c45eeecc",
       "note": "A file whose chip its producer cannot tell, as SkyEmu's 8 MiB is without the game, goes as `aux`, which takes any length, named by its `filename`."
+    },
+    {
+      "name": "3ds-sd-files",
+      "expect": "valid",
+      "file": "valid/3ds-sd-files.cbor",
+      "sha256": "f80d58f255ef7b07ad120ad1edf39c9102c89fd91104db3b5d5900fcde375a79",
+      "note": "A downloaded game's save, read off a console's SD card: its one encrypted file, which opens only on the console whose ID0 it names."
+    },
+    {
+      "name": "3ds-card",
+      "expect": "valid",
+      "file": "valid/3ds-card.cbor",
+      "sha256": "9b7c15a913f7b573cae81937336475a711aa6e4ba969fbdc128f7bd74a0d97b7",
+      "note": "A card game's save memory alone, as a cartridge reader dumps it."
+    },
+    {
+      "name": "new-3ds-files",
+      "expect": "valid",
+      "file": "valid/new-3ds-files.cbor",
+      "sha256": "f980610aa91a905a089b22bdda68b9a3c5e5c2326b43269ab2baf182461cfbc0",
+      "note": "A game only a New 3DS runs names `new-3ds`, and its save takes the same forms."
+    },
+    {
+      "name": "3ds-files-with-a-system-save",
+      "expect": "valid",
+      "file": "valid/3ds-files-with-a-system-save.cbor",
+      "sha256": "cbfe57ced2e099b5645c62fda632bbde1a0f39a8c116999b5803430908fd53eb",
+      "note": "A console's system save belongs to no game's archive, so it rides beside one as an `aux` part named by `filename`, and the files form's rules do not reach it."
+    },
+    {
+      "name": "3ds-files",
+      "expect": "valid",
+      "file": "valid/3ds-files.cbor",
+      "sha256": "ec1dbabf1a89f895a319fc693c32982b3abfcd3d5a0b042eb1b5743a61b63402",
+      "note": "A 3DS save in the files form: each file of each archive a part, named by the archive in its first segment and its path inside it after, with no role and no binding. The archives' formats ride on the header, and the title ID in the game's medium."
+    },
+    {
+      "name": "3ds-card-and-sd-files",
+      "expect": "valid",
+      "file": "valid/3ds-card-and-sd-files.cbor",
+      "sha256": "e9a2e183c5690c44309383b2b04ef9ec2e9c1bcaa3795164ef2c88b2a14ebdba",
+      "note": "What a console that runs no homebrew gives up for a card game: the card's save memory, which plays in any 3DS, beside the encrypted extdata its SD card holds, which opens only on the console whose ID0 it names."
     },
     {
       "name": "saturn-backup",
@@ -2542,6 +2584,110 @@
       "file": "invalid/n64dd-disk-wrong-size.cbor",
       "sha256": "5a6f9b45b697bb6af99ebaca0d2769ff4477ff1cf6f086dad8a1525e72210792",
       "note": "A 64DD disk's save is the whole of its RAM area, which no disk type makes 32 KiB long. A save of part of the area cannot be told from a disk of another type."
+    },
+    {
+      "name": "3ds-files-beside-card",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/3ds-files-beside-card.cbor",
+      "sha256": "eecb4bf5da9bd4942c8ce5244329978453d284220fddad93ef65d6a8d9a5e5cd",
+      "note": "A 3DS save holds its files, or what a console gives up without homebrew, never both: a consumer would hold two copies of one save and nothing saying which is current."
+    },
+    {
+      "name": "3ds-files-beside-sd-files",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/3ds-files-beside-sd-files.cbor",
+      "sha256": "8ffc4b9602cd06d8c10f12760b500c8c66ba44a2e8174740835bab3d4177836f",
+      "note": "A 3DS save holds its files, or what a console gives up without homebrew, never both: a consumer would hold two copies of one save and nothing saying which is current."
+    },
+    {
+      "name": "3ds-medium-on-a-gba-save",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/3ds-medium-on-a-gba-save.cbor",
+      "sha256": "4e3b3d4834be61b10817c15bca43d3ba88ba265f1e994caf089b86c94de77352",
+      "note": "A game whose medium is a 3DS card or title is a 3DS game, so its save names `3ds` or `new-3ds`: not another system, and not none."
+    },
+    {
+      "name": "3ds-medium-with-no-system",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/3ds-medium-with-no-system.cbor",
+      "sha256": "452ce965ad060ff8216d564a05f49b1d89aee80580b256895c1b3ee4063d3a21",
+      "note": "A game whose medium is a 3DS card or title is a 3DS game, so its save names `3ds` or `new-3ds`: not another system, and not none."
+    },
+    {
+      "name": "3ds-files-path-outside-an-archive",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/3ds-files-path-outside-an-archive.cbor",
+      "sha256": "3790c177c1a5935dbbb0d637521f920d88a81aeb2330d46b776933ecb1da5aea",
+      "note": "A file in the files form names its archive first and its own path after: not a path that names no archive, nor one that names an archive alone."
+    },
+    {
+      "name": "3ds-files-path-naming-only-the-archive",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/3ds-files-path-naming-only-the-archive.cbor",
+      "sha256": "4c54f1795476f2ebcef2288c76de9cea4d247e763d0c72ec5247a7894158e381",
+      "note": "A file in the files form names its archive first and its own path after: not a path that names no archive, nor one that names an archive alone."
+    },
+    {
+      "name": "3ds-files-bound",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/3ds-files-bound.cbor",
+      "sha256": "f73ea95a8fad39ef0662b9148ee8d8e898a26346519a0c053c4ed86761b83b5a",
+      "note": "A file in the files form names its archive first and its own path after: not a path that names no archive, nor one that names an archive alone. The files form is decrypted, so nothing binds it."
+    },
+    {
+      "name": "3ds-card-with-a-path",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/3ds-card-with-a-path.cbor",
+      "sha256": "9afc4cc586c2242a8ec686848bafeb08ca279b3ad78b3fb4c06696843f7bf472",
+      "note": "A card's save memory is the whole of the cartridge socket, and plays in any 3DS, so it takes no path and no binding."
+    },
+    {
+      "name": "3ds-card-bound",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/3ds-card-bound.cbor",
+      "sha256": "3d175ea0a5947b37a9da5ab32c10b12f66ae4bf6daf43dd889f9d06feb0c1356",
+      "note": "A card's save memory is the whole of the cartridge socket, and plays in any 3DS, so it takes no path and no binding."
+    },
+    {
+      "name": "3ds-sd-files-unbound",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/3ds-sd-files-unbound.cbor",
+      "sha256": "9ce06b3901bfed7acb39730727b60b5853c3ded5cb58ff303d44976de479f4fe",
+      "note": "A file off a console's SD card is bound to that console, by the 16 bytes of its ID0, and named from the card's root."
+    },
+    {
+      "name": "3ds-sd-files-bound-to-an-account",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/3ds-sd-files-bound-to-an-account.cbor",
+      "sha256": "33fea615e1a8e95dc9073bd58a43ffb012e72ddb46abdb836f14a848d687dbeb",
+      "note": "A file off a console's SD card is bound to that console, by the 16 bytes of its ID0, and named from the card's root."
+    },
+    {
+      "name": "3ds-sd-files-path-not-from-the-root",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/3ds-sd-files-path-not-from-the-root.cbor",
+      "sha256": "57c5009b575caeea32aa843ab17da170a71882d91e8d29e974cb0ec236f1885a",
+      "note": "A file off a console's SD card is bound to that console, by the 16 bytes of its ID0, and named from the card's root."
+    },
+    {
+      "name": "3ds-sd-files-device-not-16-bytes",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/3ds-sd-files-device-not-16-bytes.cbor",
+      "sha256": "b85f529b9c47bb25f960e2ba8df88db37fb28bd9837b123a32d32d10898a1e86",
+      "note": "A file off a console's SD card is bound to that console, by the 16 bytes of its ID0, and named from the card's root."
     },
     {
       "name": "nds-card-wrong-size",

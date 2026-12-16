@@ -43,7 +43,7 @@ fn corpus() -> Vec<(String, Vec<u8>)> {
         }
     }
     cases.sort();
-    assert_eq!(cases.len(), 342, "the corpus is not the size it should be");
+    assert_eq!(cases.len(), 361, "the corpus is not the size it should be");
     cases
 }
 

@@ -82,7 +82,7 @@ fn corpus() {
     let count = |expect| cases.iter().filter(|c| c.expect == expect).count();
     assert_eq!(
         [Expect::Valid, Expect::RoundTrip, Expect::Invalid].map(count),
-        [79, 18, 245],
+        [85, 18, 258],
         "the corpus is not the size it should be"
     );
 

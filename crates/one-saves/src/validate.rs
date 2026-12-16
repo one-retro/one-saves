@@ -369,6 +369,9 @@ struct Across {
     cartridge: Option<u64>,
     /// Whether a 64DD disk's save has held its area yet.
     area: bool,
+    /// The `id` of the first part of a 3DS save in the files form, and of the first in either
+    /// other form.
+    three_ds: (Option<u64>, Option<u64>),
     /// Whether the header's `game` hashes the ROM, which an excerpt is of.
     rom_hashes: bool,
     /// The excerpts gone by.
@@ -418,6 +421,7 @@ impl Across {
             card_socket: Socket::Unseen,
             cartridge: None,
             area: false,
+            three_ds: (None, None),
             rom_hashes: header.game.as_ref().is_some_and(|game| !game.rom_hashes.is_empty()),
             excerpts: Excerpts::default(),
         }
@@ -547,6 +551,13 @@ impl Across {
             }
         }
 
+        if self.shape == Shape::Save
+            && matches!(self.system.as_deref(), Some("3ds" | "new-3ds"))
+            && part.kind == PartKind::Save
+        {
+            self.three_ds_part(part, path)?;
+        }
+
         // A DS save names no chip, so its length says which: one of the eight a card carries.
         if self.shape == Shape::Save
             && self.system.as_deref() == Some("nds")
@@ -559,6 +570,92 @@ impl Across {
             ));
         }
         Ok(())
+    }
+}
+
+impl Across {
+    /// Checks a `save` part of a 3DS save against the form its role puts it in, and against the
+    /// parts before it: the files form never sits beside either other form.
+    ///
+    /// A role a later version adds puts a part in no form this version knows, so it is left alone.
+    fn three_ds_part(&mut self, part: &Part, path: &str) -> Result<(), Error> {
+        let form = match part.role.as_ref().map(Slug::as_str) {
+            None => ThreeDsForm::Files,
+            Some("cartridge") => ThreeDsForm::Card,
+            Some("sd") => ThreeDsForm::SdFiles,
+            Some(_) => return Ok(()),
+        };
+        let fault = |field: &str, why: &'static str| {
+            let at = if field.is_empty() { path.to_owned() } else { format!("{path}.{field}") };
+            Err(Error::at(at, ErrorKind::ThreeDsForm { form: form.name(), why }))
+        };
+        let segments = part.path.as_ref().map(Path::segments);
+        match form {
+            ThreeDsForm::Files => {
+                match segments {
+                    Some([archive, _, ..]) if archive == "savedata" || archive == "extdata" => {}
+                    Some([_]) => return fault("path", "names an archive and no file in it"),
+                    Some(_) => return fault("path", "begins with neither `savedata` nor `extdata`"),
+                    None => return fault("", "has no `path`"),
+                }
+                if part.binding.is_some() {
+                    return fault("binding", "is bound, though nothing binds a decrypted file");
+                }
+            }
+            ThreeDsForm::Card => {
+                if part.path.is_some() {
+                    return fault("path", "has a `path`, though its role is the whole address");
+                }
+                if part.binding.is_some() {
+                    return fault("binding", "is bound, though it plays in any 3DS");
+                }
+            }
+            ThreeDsForm::SdFiles => {
+                if !matches!(segments, Some([root, ..]) if root == "Nintendo 3DS") {
+                    return fault("path", "is not named from the SD card's root, `Nintendo 3DS`");
+                }
+                if part.binding.as_ref().map(Slug::as_str) != Some("device") {
+                    return fault("binding", "is not bound to `device`");
+                }
+                if part
+                    .bound_to
+                    .as_ref()
+                    .and_then(|bound| bound.device.as_ref())
+                    .is_some_and(|id| id.len() != 16)
+                {
+                    return fault("bound_to", "names a `device` other than the 16 bytes of an ID0");
+                }
+            }
+        }
+
+        let (files, other) = &mut self.three_ds;
+        let (mine, theirs) = if form == ThreeDsForm::Files { (files, *other) } else { (other, *files) };
+        mine.get_or_insert(part.id);
+        if let Some(first) = theirs {
+            return Err(Error::at(path, ErrorKind::ThreeDsFormsMixed { first, second: part.id }));
+        }
+        Ok(())
+    }
+}
+
+/// The form a part of a 3DS save is in, which its role says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ThreeDsForm {
+    /// No role: one file of an archive, decrypted.
+    Files,
+    /// `cartridge`: a game card's save memory, as a reader dumps it.
+    Card,
+    /// `sd`: one encrypted file as the console keeps it on its SD card.
+    SdFiles,
+}
+
+impl ThreeDsForm {
+    fn name(self) -> &'static str {
+        match self {
+            ThreeDsForm::Files => "files",
+            ThreeDsForm::Card => "card",
+            ThreeDsForm::SdFiles => "SD files",
+        }
     }
 }
 
@@ -1093,6 +1190,20 @@ fn check_header(header: &Header) -> Result<(), Error> {
         Shape::Save => {
             forbid(header.card.is_some(), "card")?;
             forbid_taking(true)?;
+            // A game on a 3DS card or title is a 3DS game, so its save says so.
+            let system = header.system.as_ref().map(Slug::as_str);
+            if header
+                .game
+                .as_ref()
+                .and_then(|game| game.medium.as_ref())
+                .is_some_and(|m| m.kind.as_str() == "3ds")
+                && !matches!(system, Some("3ds" | "new-3ds"))
+            {
+                return Err(Error::at(
+                    "header.system",
+                    ErrorKind::ThreeDsMediumOnAnotherSystem(system.map(str::to_owned)),
+                ));
+            }
         }
         // A state loads only into the core that took it, so its `source` is where it can go and
         // has to say so.
