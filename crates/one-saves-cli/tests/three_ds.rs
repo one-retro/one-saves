@@ -163,6 +163,83 @@ fn an_emulators_sd_card_is_the_files_form() {
     assert!(bundle.parts.iter().all(|part| part.role.is_none() && part.binding.is_none()));
 }
 
+/// The 16 bytes Citra and Azahar keep an archive's format in. The three after `duplicate_data`
+/// are padding the emulator never clears.
+fn citra_metadata(size: u32, directories: u32, files: u32, duplicate: u8) -> Vec<u8> {
+    let mut file: Vec<u8> = [size, directories, files].iter().flat_map(|word| word.to_le_bytes()).collect();
+    file.extend_from_slice(&[duplicate, 0xA5, 0x5A, 0xFF]);
+    file
+}
+
+#[test]
+fn an_emulators_archive_formats_go_into_the_bundle_and_back_out() {
+    use one_saves::extension::{ThreeDs, ThreeDsFormat};
+
+    let root = scratch("citra-metadata");
+    let zeros = "00000000000000000000000000000000";
+    let title = format!("sdmc/Nintendo 3DS/{zeros}/{zeros}/title/00040000/00055d00/data/00000001");
+    let extdata = format!("sdmc/Nintendo 3DS/{zeros}/{zeros}/extdata/00000000/0000055d");
+    put(&root, &format!("{title}/main"), &[3; 32]);
+    put(&root, &format!("{title}.metadata"), &citra_metadata(0x8_0000, 10, 12, 1));
+    put(&root, &format!("{extdata}/user/progress.bin"), &[4; 8]);
+    put(&root, &format!("{extdata}/metadata"), &citra_metadata(0x10_0000, 30, 40, 0));
+    ok(&root, &["convert", &title, "--extdata", &extdata, "-o", "x.1saves"]);
+
+    let bundle = Bundle::from_slice(&std::fs::read(root.join("x.1saves")).unwrap()).unwrap();
+    let paths: Vec<String> =
+        bundle.parts.iter().map(|part| part.path.as_ref().unwrap().to_string()).collect();
+    assert_eq!(
+        paths,
+        ["savedata/main", "extdata/user/progress.bin"],
+        "the emulator's file is no file of the game's"
+    );
+    let extension = bundle.header.extensions.get::<ThreeDs>().unwrap();
+    let savedata =
+        ThreeDsFormat { size: Some(0x8_0000), directories: 10, files: 12, duplicate_data: Some(true) };
+    let extdata_format =
+        ThreeDsFormat { size: Some(0x10_0000), directories: 30, files: 40, duplicate_data: None };
+    assert_eq!(extension.savedata.as_ref().unwrap().format, Some(savedata));
+    assert_eq!(extension.extdata.as_ref().unwrap().format, Some(extdata_format));
+
+    // Each goes beside its folder, padding cleared, and nothing joins the folders themselves.
+    let said = ok(&root, &["extract", "x.1saves", "-o", "out"]);
+    assert!(said.contains("savedata.metadata"), "{said}");
+    let mut cleared = citra_metadata(0x8_0000, 10, 12, 1);
+    cleared[13..].fill(0);
+    assert_eq!(std::fs::read(root.join("out/savedata.metadata")).unwrap(), cleared);
+    let mut cleared = citra_metadata(0x10_0000, 30, 40, 0);
+    cleared[13..].fill(0);
+    assert_eq!(std::fs::read(root.join("out/extdata.metadata")).unwrap(), cleared);
+    assert!(!root.join("out/extdata/metadata").exists());
+
+    // And a folder `extract` wrote is read back with the format beside it.
+    ok(
+        &root,
+        &["convert", "out/savedata", "--archive", "savedata", "--extdata", "out/extdata", "-o", "y.1saves"],
+    );
+    let again = Bundle::from_slice(&std::fs::read(root.join("y.1saves")).unwrap()).unwrap();
+    assert_eq!(again.header.extensions.get::<ThreeDs>(), Some(extension));
+}
+
+#[test]
+fn a_metadata_file_in_a_save_managers_extdata_is_a_file_of_the_archive() {
+    use one_saves::extension::ThreeDs;
+
+    // Only Citra and Azahar keep a file of their own inside the folder, so a file of that name in
+    // a save manager's backup is the game's.
+    let root = scratch("jksm-metadata");
+    put(&root, "JKSV/ExtData/Game/2026-12-16/metadata", &citra_metadata(0x10_0000, 30, 40, 0));
+    ok(&root, &["convert", "JKSV/ExtData/Game/2026-12-16", "-o", "x.1saves"]);
+    let bundle = Bundle::from_slice(&std::fs::read(root.join("x.1saves")).unwrap()).unwrap();
+    assert_eq!(bundle.parts[0].path.as_ref().unwrap().to_string(), "extdata/metadata");
+    assert!(bundle.header.extensions.get::<ThreeDs>().is_none());
+
+    put(&root, "bad/data.metadata", &[0; 12]);
+    put(&root, "bad/data/main", &[1; 8]);
+    let said = refused(&root, &["convert", "bad/data", "--archive", "savedata", "-o", "y.1saves"]);
+    assert!(said.contains("data.metadata"), "{said}");
+}
+
 #[test]
 fn a_card_is_its_save_memory() {
     let root = scratch("card");

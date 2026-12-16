@@ -5,6 +5,9 @@
 //! JKSM's `Saves` and `ExtData`, Checkpoint's `saves` and `extdata`, and an emulator's `title` and
 //! `extdata`, or by `--archive`. A folder under `Nintendo 3DS` is the SD files form, and a file named
 //! `--system 3ds` is the card's save memory.
+//!
+//! Citra and Azahar keep each archive's format in a file of their own, which is read where they
+//! keep it and written beside the folders `extract` writes.
 
 use std::path::{Path, PathBuf};
 
@@ -20,6 +23,16 @@ const MAX_ENTRIES: usize = 4096;
 /// The most a folder's files may come to together. A game's extdata can hold downloaded content,
 /// which runs to tens of MiB; nothing a console keeps for one game comes near this.
 const MAX_TOTAL: u64 = 512 * 1024 * 1024;
+
+/// What follows a folder's name in the file beside it that holds its archive's format, as
+/// Citra's and Azahar's `00000001.metadata` sits beside the save archive's folder `00000001`.
+const METADATA_SUFFIX: &str = ".metadata";
+
+/// The file Citra and Azahar keep an extdata archive's format in, at the top of its folder.
+const EXTDATA_METADATA: &str = "metadata";
+
+/// How long either file is: the 16 bytes of the struct the emulator writes.
+const METADATA_LEN: u64 = 16;
 
 /// Which archive a backup folder holds, for `--archive`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -146,12 +159,12 @@ fn from_backup(args: &Convert) -> Read {
         )?,
     };
     let mut backup = Backup::default();
-    *slot(&mut backup, kind) = Some(read_archive(&args.input)?);
+    *slot(&mut backup, kind) = Some(read_archive(&args.input, kind)?);
     if let Some(extdata) = &args.extdata {
         if kind == ArchiveKind::Extdata {
             return Err("--extdata adds the extdata to a save archive, and this folder is the extdata".into());
         }
-        backup.extdata = Some(read_archive(extdata)?);
+        backup.extdata = Some(read_archive(extdata, ArchiveKind::Extdata)?);
     }
     let count = |archive: &Option<Archive>| archive.as_ref().map_or(0, |archive| archive.files.len());
     let label = format!(
@@ -195,9 +208,7 @@ fn archive_of(dir: &Path) -> Option<ArchiveKind> {
 /// The segments from the SD card's root down to `dir`, where it is under `Nintendo 3DS` on a
 /// console's SD card.
 fn sd_root_of(dir: &Path) -> Result<Option<Vec<String>>, Box<dyn std::error::Error>> {
-    let absolute = std::path::absolute(dir)?;
-    let names: Vec<String> =
-        absolute.components().map(|component| component.as_os_str().to_string_lossy().into_owned()).collect();
+    let names = names_of(dir)?;
     let Some(at) = names.iter().rposition(|name| name == three_ds::SD_ROOT) else { return Ok(None) };
     // Citra and Azahar keep an SD card of their own, under an ID0 of zeros, and its files are
     // decrypted: a folder there is a backup of an archive, which the folders above name.
@@ -207,14 +218,69 @@ fn sd_root_of(dir: &Path) -> Result<Option<Vec<String>>, Box<dyn std::error::Err
     Ok(Some(names[at..].to_vec()))
 }
 
+/// Whether `dir` is in the SD card Citra or Azahar keeps, under an ID0 of zeros.
+fn in_emulator_sd(dir: &Path) -> Result<bool, Box<dyn std::error::Error>> {
+    let names = names_of(dir)?;
+    Ok(names
+        .iter()
+        .rposition(|name| name == three_ds::SD_ROOT)
+        .is_some_and(|at| names.get(at + 1).is_some_and(|id0| three_ds::is_emulator_id0(id0))))
+}
+
+/// The name of each folder from the root down to `dir`.
+fn names_of(dir: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    let absolute = std::path::absolute(dir)?;
+    Ok(absolute.components().map(|component| component.as_os_str().to_string_lossy().into_owned()).collect())
+}
+
 fn join(root: &[String], path: &one_saves::Path) -> Result<one_saves::Path, Box<dyn std::error::Error>> {
     Ok(one_saves::Path::new(root.iter().cloned().chain(path.segments().iter().cloned()))?)
 }
 
-/// An archive's files and empty directories, out of a folder.
-fn read_archive(dir: &Path) -> Result<Archive, Box<dyn std::error::Error>> {
-    let (files, empty) = walk(dir)?;
-    Ok(Archive { files, empty, format: None })
+/// An archive's files and empty directories, out of a folder, and its format where Citra or
+/// Azahar kept it.
+///
+/// They keep a save archive's format beside its folder, as `00000001.metadata` beside
+/// `00000001`, and `extract` writes each archive's that way too. They keep an extdata archive's
+/// at the top of its folder, as `metadata`, which is read from there only in their own SD card.
+/// That file is theirs rather than the game's, so it is not carried as a file of the archive.
+fn read_archive(dir: &Path, kind: ArchiveKind) -> Result<Archive, Box<dyn std::error::Error>> {
+    let (mut files, empty) = walk(dir)?;
+    let mut format = None;
+    if kind == ArchiveKind::Extdata
+        && in_emulator_sd(dir)?
+        && let Some(at) = files.iter().position(|file| file.path.segments() == [EXTDATA_METADATA])
+    {
+        let file = files.remove(at);
+        let shown = dir.join(EXTDATA_METADATA);
+        format = Some(format_of(&shown, kind, &file.data)?);
+    }
+    if format.is_none()
+        && let Some(beside) = metadata_beside(dir)?
+        && let Some(bytes) = crate::read_beside(&beside, METADATA_LEN)?
+    {
+        format = Some(format_of(&beside, kind, &bytes)?);
+    }
+    Ok(Archive { files, empty, format })
+}
+
+/// The file beside `dir` that holds its archive's format: `<folder>.metadata`.
+fn metadata_beside(dir: &Path) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
+    let absolute = std::path::absolute(dir)?;
+    let Some(name) = absolute.file_name() else { return Ok(None) };
+    let mut name = name.to_os_string();
+    name.push(METADATA_SUFFIX);
+    Ok(Some(absolute.with_file_name(name)))
+}
+
+/// An archive's format out of the file at `path`, which holds `bytes`.
+fn format_of(
+    path: &Path,
+    kind: ArchiveKind,
+    bytes: &[u8],
+) -> Result<one_saves::extension::ThreeDsFormat, Box<dyn std::error::Error>> {
+    three_ds::metadata(kind, bytes)
+        .map_err(|e| format!("{}: {e}", crate::printable(&path.display().to_string())).into())
 }
 
 /// Every file under `dir`, at its path inside it, and the directories holding nothing.
@@ -298,13 +364,29 @@ pub(crate) fn extract(args: &Extract, bundle: &Bundle, form: Form) -> Fallible {
                     make_path(&root, directory.segments())?;
                 }
                 if let Some(format) = archive.format {
-                    println!(
-                        "note: the {} was created for {} directories and {} files; the bundle keeps that for a \
-                         save manager restoring it",
-                        kind.segment(),
-                        format.directories,
-                        format.files
-                    );
+                    // Beside the folder rather than in it, so a save manager restoring the folder
+                    // puts nothing in the archive that was not there.
+                    if let Some(file) = three_ds::metadata_file(kind, &format) {
+                        let name = format!("{}{METADATA_SUFFIX}", kind.segment());
+                        crate::write_out(&output.join(&name), &file, args.force)?;
+                        written += 1;
+                        println!(
+                            "note: {name} holds the {}'s format; Citra and Azahar keep it {}",
+                            kind.segment(),
+                            match kind {
+                                ArchiveKind::Savedata => "beside the folder, as data/00000001.metadata",
+                                ArchiveKind::Extdata => "inside the folder, as metadata",
+                            }
+                        );
+                    } else {
+                        println!(
+                            "note: the {} was created for {} directories and {} files; the bundle keeps that \
+                             for a save manager restoring it",
+                            kind.segment(),
+                            format.directories,
+                            format.files
+                        );
+                    }
                 }
             }
             if backup.secure_value.is_some() {

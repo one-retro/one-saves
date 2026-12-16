@@ -55,8 +55,9 @@ impl ThreeDsArchive {
 
 /// The format a console fixes when it creates an archive.
 ///
-/// Citra and Azahar keep it in a `.metadata` file beside the archive; a save manager on a 3DS
-/// asks the console for it.
+/// Citra and Azahar keep it in a file of their own: `00000001.metadata` beside a save archive's
+/// folder, and `metadata` inside an extdata archive's. A save manager on a 3DS asks the console
+/// for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThreeDsFormat {
     /// The archive's size in bytes, or the quota an extdata archive was given.

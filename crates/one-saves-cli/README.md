@@ -64,8 +64,12 @@ Explorers of Sky.1saves -> Explorers of Sky.dsv (save for DeSmuME in RetroArch, 
 
 A 3DS save is a folder. One a save manager backed up is read as the archive the folders above it
 name, JKSM's `Saves` or `ExtData` and Checkpoint's `saves` or `extdata`, and `--extdata` carries
-the extdata beside the save archive. A folder off a console's SD card, under `Nintendo 3DS`, is
-kept encrypted and bound to that console. A card's save memory is a file `--system 3ds` names.
+the extdata beside the save archive. Citra's and Azahar's folders are read the same way, with the
+format each emulator keeps for an archive: `00000001.metadata` beside the save archive's folder,
+and `metadata` inside the extdata's. `extract` writes that format beside each folder, as
+`savedata.metadata` and `extdata.metadata`, and reads it back from there. A folder off a
+console's SD card, under `Nintendo 3DS`, is kept encrypted and bound to that console. A card's
+save memory is a file `--system 3ds` names.
 `extract` writes each back as the folders it came in:
 
 ```console

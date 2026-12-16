@@ -100,8 +100,8 @@ pub struct Archive {
     pub files: Vec<File>,
     /// Its directories holding nothing, which no part can carry.
     pub empty: Vec<Path>,
-    /// The format the console created it with, where the producer has it: Citra's and Azahar's
-    /// `.metadata` ([`metadata`]), or what a save manager asked the console for.
+    /// The format the console created it with, where the producer has it: the file Citra and
+    /// Azahar keep it in ([`metadata`]), or what a save manager asked the console for.
     pub format: Option<ThreeDsFormat>,
 }
 
@@ -280,26 +280,67 @@ fn archive_mut(backup: &mut Backup, kind: ArchiveKind) -> &mut Archive {
     }
 }
 
-/// Reads the format Citra and Azahar keep in the `.metadata` file beside an archive: its size,
-/// the most directories and files it holds, and whether it keeps a second copy of each file, as
-/// little-endian numbers of 32 bits.
+/// The size Azahar writes for an extdata archive a game created with no quota: `-1`, in 32 bits.
+const NO_QUOTA: u32 = u32::MAX;
+
+/// Reads the format Citra and Azahar keep for an archive: in `00000001.metadata` beside a save
+/// archive's folder, and in `metadata` inside an extdata archive's.
+///
+/// Both files are the 16 bytes of the struct the emulator was handed. The archive's size, the
+/// most directories and the most files it holds are little-endian numbers of 32 bits, and
+/// `duplicate_data` is the byte after them. The last three bytes are the struct's padding, which
+/// neither emulator clears, so they are passed over.
+///
+/// Extdata keeps no second copy of its files, and the emulators leave its byte unset where a game
+/// creates the archive the older way, so on extdata that byte is passed over too. So is the size
+/// Azahar writes for an extdata archive given no quota.
 ///
 /// # Errors
 ///
-/// A file too short for the four, or whose last is neither 0 nor 1.
-pub fn metadata(bytes: &[u8]) -> Result<ThreeDsFormat> {
+/// A file too short for the four, or a save archive's whose `duplicate_data` is neither 0 nor 1.
+pub fn metadata(kind: ArchiveKind, bytes: &[u8]) -> Result<ThreeDsFormat> {
     let word = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    let corrupt = |why: &str| Error::Corrupt { format: "3DS archive's .metadata", why: why.into() };
-    let (Some(size), Some(directories), Some(files), Some(duplicate)) = (word(0), word(4), word(8), word(12))
+    let corrupt = |why: String| Error::Corrupt { format: "3DS archive's metadata", why };
+    let (Some(size), Some(directories), Some(files), Some(&duplicate)) =
+        (word(0), word(4), word(8), bytes.get(12))
     else {
-        return Err(corrupt(&format!("it is {} bytes, and its four numbers take 16", bytes.len())));
+        return Err(corrupt(format!("it is {} bytes, and its four fields take 13", bytes.len())));
     };
-    let duplicate_data = match duplicate {
-        0 => false,
-        1 => true,
-        other => return Err(corrupt(&format!("duplicate_data reads {other}, not 0 or 1"))),
+    match kind {
+        ArchiveKind::Savedata => {
+            let duplicate_data = match duplicate {
+                0 => false,
+                1 => true,
+                other => return Err(corrupt(format!("duplicate_data reads {other}, not 0 or 1"))),
+            };
+            Ok(ThreeDsFormat { size: Some(size), directories, files, duplicate_data: Some(duplicate_data) })
+        }
+        ArchiveKind::Extdata => Ok(ThreeDsFormat {
+            size: (size != NO_QUOTA).then_some(size),
+            directories,
+            files,
+            duplicate_data: None,
+        }),
+    }
+}
+
+/// The file Citra and Azahar keep an archive's format in, as [`metadata`] reads it, with its
+/// padding cleared. An extdata archive with no size is given Azahar's no-quota size.
+///
+/// `None` for a save archive's format without its size or `duplicate_data`, since the file has
+/// no way to leave either out.
+#[must_use]
+pub fn metadata_file(kind: ArchiveKind, format: &ThreeDsFormat) -> Option<[u8; 16]> {
+    let (size, duplicate) = match kind {
+        ArchiveKind::Savedata => (format.size?, u8::from(format.duplicate_data?)),
+        ArchiveKind::Extdata => (format.size.unwrap_or(NO_QUOTA), 0),
     };
-    Ok(ThreeDsFormat { size: Some(size), directories, files, duplicate_data: Some(duplicate_data) })
+    let mut file = [0; 16];
+    file[0..4].copy_from_slice(&size.to_le_bytes());
+    file[4..8].copy_from_slice(&format.directories.to_le_bytes());
+    file[8..12].copy_from_slice(&format.files.to_le_bytes());
+    file[12] = duplicate;
+    Some(file)
 }
 
 /// Reads a game card's save memory and SD files into a bundle.
@@ -692,19 +733,59 @@ mod tests {
         bundle.to_vec().unwrap();
     }
 
-    #[test]
-    fn citra_metadata_is_the_format() {
+    /// The 16 bytes Citra and Azahar write, padding and all.
+    fn metadata_bytes(size: u32, directories: u32, files: u32, duplicate: u8, padding: [u8; 3]) -> Vec<u8> {
         let mut file = Vec::new();
-        for word in [0x8_0000u32, 10, 12, 1] {
+        for word in [size, directories, files] {
             file.extend_from_slice(&word.to_le_bytes());
         }
-        assert_eq!(
-            metadata(&file).unwrap(),
-            ThreeDsFormat { size: Some(0x8_0000), directories: 10, files: 12, duplicate_data: Some(true) }
-        );
-        assert!(metadata(&file[..15]).is_err());
+        file.push(duplicate);
+        file.extend_from_slice(&padding);
+        file
+    }
+
+    #[test]
+    fn citra_metadata_is_the_format() {
+        // The padding after `duplicate_data` is whatever was on the emulator's stack.
+        let mut file = metadata_bytes(0x8_0000, 10, 12, 1, [0xA5, 0x7F, 0x01]);
+        let format =
+            ThreeDsFormat { size: Some(0x8_0000), directories: 10, files: 12, duplicate_data: Some(true) };
+        assert_eq!(metadata(ArchiveKind::Savedata, &file).unwrap(), format);
+        assert_eq!(metadata(ArchiveKind::Savedata, &file[..13]).unwrap(), format);
+        assert!(metadata(ArchiveKind::Savedata, &file[..12]).is_err());
         file[12] = 2;
-        assert!(metadata(&file).is_err());
+        assert!(metadata(ArchiveKind::Savedata, &file).is_err());
+
+        let format =
+            ThreeDsFormat { size: Some(0x10_0000), directories: 30, files: 40, duplicate_data: None };
+        assert_eq!(
+            metadata(ArchiveKind::Extdata, &metadata_bytes(0x10_0000, 30, 40, 0, [0; 3])).unwrap(),
+            format
+        );
+        // A game creating extdata the older way gives it no quota, and leaves the byte unset.
+        assert_eq!(
+            metadata(ArchiveKind::Extdata, &metadata_bytes(u32::MAX, 30, 40, 0xCC, [0xCC; 3])).unwrap(),
+            ThreeDsFormat { size: None, ..format }
+        );
+    }
+
+    #[test]
+    fn citra_metadata_is_written_back() {
+        let format =
+            ThreeDsFormat { size: Some(0x8_0000), directories: 10, files: 12, duplicate_data: Some(true) };
+        let file = metadata_file(ArchiveKind::Savedata, &format).unwrap();
+        assert_eq!(file.to_vec(), metadata_bytes(0x8_0000, 10, 12, 1, [0; 3]));
+        assert_eq!(metadata(ArchiveKind::Savedata, &file).unwrap(), format);
+        assert_eq!(metadata_file(ArchiveKind::Savedata, &ThreeDsFormat { size: None, ..format }), None);
+        assert_eq!(
+            metadata_file(ArchiveKind::Savedata, &ThreeDsFormat { duplicate_data: None, ..format }),
+            None
+        );
+
+        let format = ThreeDsFormat { size: None, directories: 30, files: 40, duplicate_data: None };
+        let file = metadata_file(ArchiveKind::Extdata, &format).unwrap();
+        assert_eq!(file.to_vec(), metadata_bytes(u32::MAX, 30, 40, 0, [0; 3]));
+        assert_eq!(metadata(ArchiveKind::Extdata, &file).unwrap(), format);
     }
 
     #[test]

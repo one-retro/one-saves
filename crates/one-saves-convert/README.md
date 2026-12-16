@@ -52,7 +52,8 @@ as an `aux` part, and so is a NAND card's.
 A 3DS save reaches a producer in one of three forms, and `three_ds` reads and writes each as it
 came. `read_backup` takes the decrypted files of the save archive and extdata, as Checkpoint, JKSM,
 Citra and Azahar keep them, with the archives' formats, empty directories and secure value where
-the caller has them. `read_dump` takes a game card's save memory and the encrypted files off a
+the caller has them. `metadata` reads the file each emulator keeps an archive's format in, and
+`metadata_file` writes one. `read_dump` takes a game card's save memory and the encrypted files off a
 console's SD card, which it binds to that console by the `<id0>` in their path. Nothing here turns
 one form into another: that takes the console's keys. The crate touches no file system, so a
 caller walks the folder and hands over each file with its path.
