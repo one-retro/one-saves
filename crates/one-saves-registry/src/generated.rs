@@ -3865,12 +3865,14 @@ pub mod platforms {
     pub const ONION: Platform = Platform { slug: "onion", name: "Onion" };
     /// ROCKNIX.
     pub const ROCKNIX: Platform = Platform { slug: "rocknix", name: "ROCKNIX" };
+    /// spruceOS.
+    pub const SPRUCE: Platform = Platform { slug: "spruce", name: "spruceOS" };
     /// Windows.
     pub const WINDOWS: Platform = Platform { slug: "windows", name: "Windows" };
 }
 
 /// Every known platform, sorted by slug.
-pub(crate) static PLATFORMS: [Platform; 12] = [
+pub(crate) static PLATFORMS: [Platform; 13] = [
     platforms::ANDROID,
     platforms::ARKOS,
     platforms::BATOCERA,
@@ -3882,6 +3884,7 @@ pub(crate) static PLATFORMS: [Platform; 12] = [
     platforms::MUOS,
     platforms::ONION,
     platforms::ROCKNIX,
+    platforms::SPRUCE,
     platforms::WINDOWS,
 ];
 

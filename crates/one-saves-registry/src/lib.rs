@@ -868,7 +868,7 @@ mod tests {
         assert_eq!(SYSTEMS.len(), 226);
         assert_eq!(CORES.len(), 209);
         assert_eq!(APPS.len(), 31);
-        assert_eq!(PLATFORMS.len(), 12);
+        assert_eq!(PLATFORMS.len(), 13);
         assert_eq!(CARD_FORMATS.len(), 7);
         assert_eq!(DEVICE_KINDS.len(), 5);
         assert_eq!(BINDINGS.len(), 4);

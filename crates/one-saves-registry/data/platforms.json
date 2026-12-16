@@ -44,6 +44,10 @@
     "name": "ROCKNIX"
   },
   {
+    "slug": "spruce",
+    "name": "spruceOS"
+  },
+  {
     "slug": "windows",
     "name": "Windows"
   }
