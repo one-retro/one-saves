@@ -222,7 +222,7 @@ fn push_system_folder(
             .kind(PartKind::System)
             .role(role.clone())
             .dirent(file.dirent.clone());
-        part.path = path_of_name(&format!("{}/{}", folder.name, file.name));
+        part.path = path_of_name(&folder.name).and_then(|folder| folder.join(file.name.as_str()).ok());
         parts.push(part);
     }
 }
@@ -285,7 +285,7 @@ fn directories(bundle: &Bundle) -> Result<Vec<Save>> {
         match part.kind {
             PartKind::Bundle => {
                 let save = saves.next().expect("a nested save for every `bundle` part");
-                let name = save.path.clone().ok_or_else(|| {
+                let name = save.path.as_ref().map(ToString::to_string).ok_or_else(|| {
                     Error::NotConvertible("a save has no path to name its directory".into())
                 })?;
                 let files = save
@@ -294,7 +294,7 @@ fn directories(bundle: &Bundle) -> Result<Vec<Save>> {
                     .iter()
                     .map(|part| {
                         Ok(File {
-                            name: part.path.clone().unwrap_or_else(|| name.clone()),
+                            name: part.path.as_ref().map_or_else(|| name.clone(), ToString::to_string),
                             dirent: part.dirent.clone().unwrap_or_default(),
                             data: part.payload.clone(),
                         })
@@ -307,40 +307,40 @@ fn directories(bundle: &Bundle) -> Result<Vec<Save>> {
                 // one; a bundle built in memory may not have been checked yet.
                 let path = part
                     .path
-                    .as_deref()
+                    .as_ref()
                     .ok_or_else(|| Error::NotConvertible("a system entry has no path to put it at".into()))?;
                 let dirent = part.dirent.clone().unwrap_or_default();
-                match path.split_once('/') {
+                match path.segments() {
                     // A name and nothing else is a directory in the root.
-                    None => {
+                    [name] => {
                         system.push(directories.len());
-                        directories.push(Save { name: path.to_owned(), dirent, files: Vec::new() });
+                        directories.push(Save { name: name.clone(), dirent, files: Vec::new() });
                     }
-                    Some((folder, name)) => {
-                        if name.contains('/') {
-                            return Err(Error::NotConvertible(format!(
-                                "{path} is a folder inside a folder, which a PS2 card's directories do not \
-                                 hold"
-                            )));
-                        }
+                    [_, _, _, ..] => {
+                        return Err(Error::NotConvertible(format!(
+                            "{path} is a folder inside a folder, which a PS2 card's directories do not hold"
+                        )));
+                    }
+                    [folder, name] => {
                         // A directory comes before what it holds, so the one this file goes in has
                         // been laid down already, and is the last one of that name.
                         let index = system
                             .iter()
                             .rev()
                             .copied()
-                            .find(|&index| directories[index].name == folder)
+                            .find(|&index| directories[index].name == *folder)
                             .ok_or_else(|| {
                                 Error::NotConvertible(format!(
                                     "{path} is in a folder no `system` part before it names"
                                 ))
                             })?;
                         directories[index].files.push(File {
-                            name: name.to_owned(),
+                            name: name.clone(),
                             dirent,
                             data: part.payload.clone(),
                         });
                     }
+                    [] => unreachable!("a path holds a segment"),
                 }
             }
             // A `card-image` kept beside the saves is the archive, not the source, and an `aux` part
@@ -465,14 +465,14 @@ mod tests {
 
         assert_eq!(bundle.parts.len(), 1);
         let outer = &bundle.parts[0];
-        assert_eq!(outer.path.as_deref(), Some("BASLUS-20312"));
+        assert_eq!(outer.path.as_ref().map(ToString::to_string).as_deref(), Some("BASLUS-20312"));
         assert_eq!(outer.game.as_ref().unwrap().serial.as_deref(), Some("SLUS-20312"));
         // The directory's own entry rides on the outer part.
         assert_eq!(outer.dirent.as_ref().map(Vec::len), Some(512));
 
         let inner = Bundle::from_slice(&outer.payload).expect("inner bundle");
         assert_eq!(inner.parts.len(), 3);
-        assert_eq!(inner.parts[0].path.as_deref(), Some("icon.sys"));
+        assert_eq!(inner.parts[0].path.as_ref().map(ToString::to_string).as_deref(), Some("icon.sys"));
         assert_eq!(inner.parts[2].payload.len(), 40960);
         // Each file's entry is on its own inner part.
         assert_eq!(inner.parts[1].dirent.as_ref().map(Vec::len), Some(512));
@@ -533,8 +533,14 @@ mod tests {
         let bundle = read(&card_with_network_settings(), &CardOptions::default()).expect("reads");
         bundle.validate().expect("a card with system parts is a valid bundle");
 
-        let summary: Vec<(PartKind, Option<&str>, Option<u64>)> =
-            bundle.parts.iter().map(|part| (part.kind.clone(), part.path.as_deref(), part.slot)).collect();
+        let paths: Vec<Option<String>> =
+            bundle.parts.iter().map(|part| part.path.as_ref().map(ToString::to_string)).collect();
+        let summary: Vec<(PartKind, Option<&str>, Option<u64>)> = bundle
+            .parts
+            .iter()
+            .zip(&paths)
+            .map(|(part, path)| (part.kind.clone(), path.as_deref(), part.slot))
+            .collect();
         assert_eq!(
             summary,
             [
@@ -574,7 +580,7 @@ mod tests {
     #[test]
     fn a_system_entry_with_nowhere_to_go_is_refused() {
         let mut bundle = read(&card_with_network_settings(), &CardOptions::default()).expect("reads");
-        bundle.parts[2].path = Some("BWNETCNF/deeper/icon.sys".into());
+        bundle.parts[2].path = Some(one_saves::Path::parse("BWNETCNF/deeper/icon.sys").unwrap());
         assert!(matches!(write(&bundle), Err(Error::NotConvertible(why)) if why.contains("inside a folder")));
 
         let mut bundle = read(&card_with_network_settings(), &CardOptions::default()).expect("reads");
@@ -585,7 +591,7 @@ mod tests {
 
         // And a game's save is not one of the console's folders, whatever the path says.
         let mut bundle = read(&card_with_network_settings(), &CardOptions::default()).expect("reads");
-        bundle.parts[2].path = Some("BASLUS-20312/icon.sys".into());
+        bundle.parts[2].path = Some(one_saves::Path::parse("BASLUS-20312/icon.sys").unwrap());
         assert!(
             matches!(write(&bundle), Err(Error::NotConvertible(why)) if why.contains("no `system` part"))
         );
@@ -648,20 +654,21 @@ mod tests {
         let bundle = read(&card_with_free_mcboot(), &CardOptions::default()).expect("reads");
         bundle.validate().expect("a card with homebrew on it is a valid bundle");
 
-        let saves: Vec<Option<&str>> = bundle
+        let saves: Vec<Option<String>> = bundle
             .parts
             .iter()
             .filter(|part| part.kind == PartKind::Bundle)
-            .map(|part| part.path.as_deref())
+            .map(|part| part.path.as_ref().map(ToString::to_string))
             .collect();
-        assert_eq!(saves, [Some("BASLUS-20312")], "the game is the only save");
+        assert_eq!(saves, [Some("BASLUS-20312".to_owned())], "the game is the only save");
 
-        let folders: Vec<Option<&str>> = bundle
+        let folders: Vec<Option<String>> = bundle
             .parts
             .iter()
             .filter(|part| part.kind == PartKind::System && part.slot.is_some())
-            .map(|part| part.path.as_deref())
+            .map(|part| part.path.as_ref().map(ToString::to_string))
             .collect();
+        let folders: Vec<Option<&str>> = folders.iter().map(Option::as_deref).collect();
         assert_eq!(
             folders,
             [Some("BAEXEC-SYSTEM"), Some("BOOT"), Some("SYS-CONF"), Some("APPS"), Some("OPL")],
@@ -714,7 +721,10 @@ mod tests {
         card[entry + 0x40..entry + 0x50].copy_from_slice(b"B\xffCDEFGHIJKLMNO\0");
 
         let bundle = read(&card, &CardOptions::default()).expect("reads");
-        assert_eq!(bundle.parts[0].path.as_deref(), Some("B\u{FFFD}CDEFGHIJKLMNO"));
+        assert_eq!(
+            bundle.parts[0].path.as_ref().map(ToString::to_string).as_deref(),
+            Some("B\u{FFFD}CDEFGHIJKLMNO")
+        );
         assert_eq!(bundle.parts[0].game, None);
     }
 }

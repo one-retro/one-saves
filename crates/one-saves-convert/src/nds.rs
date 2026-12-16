@@ -24,8 +24,8 @@
 //! longer than its chip is cut, but only where what follows the chip is padding, 0xFF or the
 //! producer's own fill, or the chip again as a reader that reads past its end gets it: anything
 //! else past the end is data no card holds. A file whose chip cannot be told is carried as it is, as
-//! an `aux` part named by [`NdsOptions::file_name`], rather than as a save of the wrong chip. So is
-//! a NAND card's, which the format does not cover yet.
+//! an `aux` part whose `filename` is [`NdsOptions::file_name`], rather than as a save of the wrong
+//! chip. So is a NAND card's, which the format does not cover yet.
 //!
 //! SkyEmu also keeps the console clock's registers in a `.rtc` beside the save. The clock is the
 //! console's, and SkyEmu sets it from the host's every frame, so the file is no part of the save and
@@ -186,7 +186,8 @@ pub struct NdsOptions {
     /// How the producer keeps the chip in its file, for one the registry does not list. Otherwise
     /// the layout is the registry's, for the core [`source`](Self::source) names.
     pub layout: Option<SaveLayout>,
-    /// The file's name, which an `aux` part is named by where the chip cannot be told.
+    /// The file's name, which is the `filename` of the `aux` part the file goes as where the chip
+    /// cannot be told. A name no path segment can be, holding a `/` or a `\` say, goes as none.
     pub file_name: Option<String>,
 }
 
@@ -256,10 +257,12 @@ pub fn read_opened(file: &[u8], opened: &Opened, options: &NdsOptions) -> Result
     let (part, chip, why_aux) = match verdict {
         Ok((chip, bytes)) => (Part::new(0, bytes), Some(chip), None),
         Err(why) => {
-            let name = options.file_name.clone().unwrap_or_else(|| "save".to_owned());
+            // The name the bytes go by as a file of their own: `filename`, not `path`, which would
+            // say where in a container they sat.
+            let name = options.file_name.as_deref().unwrap_or("save");
             let part = Part::new(0, file.to_vec())
                 .kind(PartKind::Aux)
-                .path(name)
+                .filename(one_saves::Path::name(name).ok())
                 .content_type("application/octet-stream");
             (part, None, Some(why))
         }

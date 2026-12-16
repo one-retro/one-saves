@@ -340,10 +340,10 @@ pub(crate) fn save_part_with(
     save_part_as(format.system(), options.role_for(format), id, payload, game, extensions)
 }
 
-/// A name a card's directory holds, as a `path`: the name itself, or `None` where it is no path,
-/// being empty or holding a segment that is empty, `.` or `..` between its slashes. A name can
-/// spell any of those, since a card takes what a game writes. The save's slot and entry still say
-/// which save it is.
+/// A name a card's directory holds, as a `path`: the name itself as the path's one segment, or
+/// `None` where it is no segment, being empty, `.` or `..`, holding `/` or `\`, or running past 255
+/// bytes. A name can spell any of those, since a card takes what a game writes. The save's slot and
+/// entry still say which save it is.
 #[cfg(any(
     feature = "gc",
     feature = "n64",
@@ -352,8 +352,8 @@ pub(crate) fn save_part_with(
     feature = "saturn",
     feature = "vmu"
 ))]
-pub(crate) fn path_of_name(name: &str) -> Option<String> {
-    (!name.split('/').any(|segment| matches!(segment, "" | "." | ".."))).then(|| name.to_owned())
+pub(crate) fn path_of_name(name: &str) -> Option<one_saves::Path> {
+    one_saves::Path::name(name).ok()
 }
 
 /// The same, for a format that does not settle the save's system or socket by itself: a Neo Geo
@@ -392,8 +392,8 @@ pub(crate) fn save_part_as(
 pub struct NestedSave {
     /// The save's bytes: the concatenated payloads of its nested bundle's parts.
     pub bytes: Vec<u8>,
-    /// The name the card's directory held for it.
-    pub path: Option<String>,
+    /// The name the card's directory held for it, as the path's one segment.
+    pub path: Option<one_saves::Path>,
     /// The directory slot it occupied, which a writer is free to change.
     pub slot: Option<u64>,
     /// The directory entry itself, verbatim.

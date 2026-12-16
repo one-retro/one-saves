@@ -4,6 +4,7 @@ use core::fmt;
 
 use crate::hash::{HashAlgorithm, HashError};
 use crate::name::NameError;
+use crate::path::PathError;
 
 /// A bundle that could not be read, or could not be written.
 ///
@@ -61,6 +62,7 @@ impl core::error::Error for Error {
         match &self.kind {
             ErrorKind::Name(source) => Some(source),
             ErrorKind::Hash(source) => Some(source),
+            ErrorKind::Path(source) => Some(source),
             _ => None,
         }
     }
@@ -227,13 +229,28 @@ pub enum ErrorKind {
     /// the same card.
     RepeatsTheHeader(&'static str),
 
-    /// A `path` ran past 512 bytes.
-    PathTooLong(usize),
-
-    /// A `path` began or ended with `/`, or held an empty, `.` or `..` segment.
+    /// A path was not a list of segments the format takes: one with no segment, a segment that is
+    /// empty, `.` or `..`, holds `/` or `\`, or runs past 255 bytes, or segments past 512 bytes
+    /// together.
     ///
-    /// Each is a second spelling of an address, or one that climbs out of the container it names.
-    PathForbidden,
+    /// Each is a name a consumer's filesystem would read as something else, or one that climbs out
+    /// of the folder a consumer writes it into.
+    Path(PathError),
+
+    /// A list keyed by path, `firmware` or an archive map's `files` or `attachments`, was not in
+    /// ascending order of path.
+    PathsOutOfOrder,
+
+    /// A list keyed by path named one path twice.
+    PathRepeated(String),
+
+    /// A list the format keeps in one order, `subjects` or a relation's content hashes, was out of
+    /// it.
+    OutOfOrder(&'static str),
+
+    /// A list the format keeps each entry of once, `subjects`, a relation's content hashes or an
+    /// item's `images`, held one twice.
+    Repeated(&'static str),
 
     /// A part carried key 7 or 8, `encoding` or `size`, which 0.9 retired with compression.
     ///
@@ -422,6 +439,108 @@ pub enum ErrorKind {
     /// That equality is what makes extracting a save a byte copy rather than a re-encode.
     NestedHashMismatch,
 
+    /// The top-level array ended in `null`.
+    ///
+    /// An element left out at the end of the array is not written, so a `null` there would be a
+    /// second spelling of a bundle without it.
+    EndsInNull,
+
+    /// An element past the archive map, which only a later version can have added.
+    ///
+    /// Only [`Strictness::Schema`](crate::Strictness::Schema) raises this. A shipped decoder keeps
+    /// the element and writes it back unchanged, as it does an unknown integer key.
+    UnknownElement(usize),
+
+    /// A `filename` on a part of a kind that is not `aux` or one a producer minted.
+    ///
+    /// A save, a state, a card's entries and the rest are named by their kind and their address; a
+    /// name of their own as a file is only for bytes nothing else names.
+    FilenameNotOnAux(&'static str),
+
+    /// A state held an excerpt, and its header's `game` carried no `rom_hashes` to say which ROM
+    /// the excerpt is of.
+    ExcerptWithoutRomHashes,
+
+    /// A state's excerpts held more than 16384 bytes between them.
+    ///
+    /// An excerpt is the game's own bytes, so a bundle carries only the few its state needs.
+    ExcerptsOverLimit(u64),
+
+    /// An excerpt's payload was not shorter than its `requested`, which says the ROM ended inside
+    /// the run.
+    ExcerptRequestedNotLonger {
+        /// How long the payload is.
+        len: u64,
+        /// How many bytes it said it asked for.
+        requested: u64,
+    },
+
+    /// An excerpt's payload was empty, and it carried no `requested` to say the ROM ended first.
+    ExcerptEmpty,
+
+    /// A state's excerpts were not in ascending order of `offset` and then `address`.
+    ExcerptsOutOfOrder,
+
+    /// Some of a state's excerpts carried an `address` and some did not. A state's excerpts all
+    /// carry one or none does, since a run with one and a run without could not be joined.
+    ExcerptsMixAddresses,
+
+    /// Two of a state's excerpts overlapped or continued each other, which a producer joins into
+    /// one.
+    ExcerptsOverlap {
+        /// The `id` of the earlier excerpt.
+        first: u64,
+        /// The `id` of the excerpt that starts inside it or right after it.
+        second: u64,
+    },
+
+    /// A medium carried one of the format's keys, below 8, among its kind's own.
+    MediumKeyNotTheKinds(u64),
+
+    /// A file in an archive map carried other than exactly one of `size`, `part` and
+    /// `attachment`, or `hashes` beside `part` or `attachment`.
+    ///
+    /// A file the bundle keeps names where its bytes are and nothing they already give, and a file
+    /// left behind gives its size.
+    FileHolding(&'static str),
+
+    /// A file in an archive map named a part the bundle does not hold.
+    FileNamesNoPart(u64),
+
+    /// A name in an archive map, a file's `attachment` or one of an item's `images`, named no
+    /// attachment of that archive map.
+    NamesNoAttachment(String),
+
+    /// One of an item's `images` named an attachment whose `content_type` is not an image type.
+    ImageNotAnImage {
+        /// The attachment.
+        name: String,
+        /// Its media type.
+        content_type: String,
+    },
+
+    /// A date in text was not EDTF at level 1 as the format writes it, or named a day the calendar
+    /// does not have.
+    DateMalformed(String),
+
+    /// An interval ended before it started, or named one date at both ends.
+    IntervalBackwards(String),
+
+    /// A statement in an archive map's `rights` was not a URI.
+    StatementNotAUri(String),
+
+    /// A bundle held by a restricted one carried no `restricted_until` of its own, or an earlier
+    /// one.
+    ///
+    /// A restriction binds everything a bundle holds at any depth, and each bundle inside repeats
+    /// it so that splitting one out is still a byte copy and still held back.
+    RestrictionNotRepeated {
+        /// The `restricted_until` of the bundle holding it.
+        until: i64,
+        /// Its own, where it has one.
+        found: Option<i64>,
+    },
+
     /// Past a limit the caller set on a [streaming reader](crate::stream::Reader).
     ///
     /// Not a rule of the specification: the bundle may be well formed, and
@@ -488,12 +607,13 @@ impl fmt::Display for ErrorKind {
             ErrorKind::DefaultSpelledOut(default) => {
                 write!(f, "spells out its default `{default}`, which is written by leaving the key out")
             }
-            ErrorKind::PathTooLong(len) => write!(f, "runs {len} bytes, past the 512-byte cap"),
+            ErrorKind::Path(source) => write!(f, "{source}"),
+            ErrorKind::PathsOutOfOrder => f.write_str("is not in ascending order of path"),
+            ErrorKind::PathRepeated(path) => write!(f, "names `{path}` twice"),
+            ErrorKind::OutOfOrder(order) => write!(f, "is not in ascending order of {order}"),
+            ErrorKind::Repeated(what) => write!(f, "names one {what} twice"),
             ErrorKind::RepeatsTheHeader(field) => {
                 write!(f, "repeats the header's `{field}`, which a part without one takes already")
-            }
-            ErrorKind::PathForbidden => {
-                f.write_str("begins or ends with `/`, or holds an empty, `.` or `..` segment")
             }
             ErrorKind::RetiredKey(key) => {
                 write!(f, "carries key {key}, which 0.9 retired with compression and no version reuses")
@@ -571,6 +691,72 @@ impl fmt::Display for ErrorKind {
             ErrorKind::NestedHashMismatch => {
                 f.write_str("`sha256` does not equal the content hash of the bundle it carries")
             }
+            ErrorKind::EndsInNull => f.write_str(
+                "the top-level array ends in `null`; an element left out at the end is not written",
+            ),
+            ErrorKind::UnknownElement(index) => write!(
+                f,
+                "element {index} of the top-level array is past those version {} defines",
+                crate::SPEC_VERSION
+            ),
+            ErrorKind::FilenameNotOnAux(kind) => write!(
+                f,
+                "a `{kind}` part does not carry `filename`, which names only an `aux` part's bytes or a \
+                 minted kind's"
+            ),
+            ErrorKind::ExcerptWithoutRomHashes => f.write_str(
+                "is an excerpt, and the header's `game` carries no `rom_hashes` to say which ROM it is of",
+            ),
+            ErrorKind::ExcerptsOverLimit(total) => write!(
+                f,
+                "takes the state's excerpts to {total} bytes, past the 16384 they hold between them"
+            ),
+            ErrorKind::ExcerptRequestedNotLonger { len, requested } => write!(
+                f,
+                "holds {len} bytes and says it asked for {requested}; `requested` is there only where the \
+                 ROM ended before that many"
+            ),
+            ErrorKind::ExcerptEmpty => {
+                f.write_str("is an excerpt of no bytes without a `requested` to say the ROM ended first")
+            }
+            ErrorKind::ExcerptsOutOfOrder => {
+                f.write_str("excerpts are not in ascending order of `offset` and then `address`")
+            }
+            ErrorKind::ExcerptsMixAddresses => f.write_str(
+                "some excerpts carry an `address` and some do not; a state's excerpts all do or none does",
+            ),
+            ErrorKind::ExcerptsOverlap { first, second } => write!(
+                f,
+                "excerpts {first} and {second} overlap or continue each other, and a producer joins them"
+            ),
+            ErrorKind::MediumKeyNotTheKinds(key) => {
+                write!(f, "carries key {key} among its kind's own, which start at 8")
+            }
+            ErrorKind::FileHolding(why) => write!(f, "a file {why}"),
+            ErrorKind::FileNamesNoPart(id) => write!(f, "names part {id}, which the bundle does not hold"),
+            ErrorKind::NamesNoAttachment(name) => {
+                write!(f, "names `{name}`, which is no attachment of the archive map")
+            }
+            ErrorKind::ImageNotAnImage { name, content_type } => {
+                write!(f, "names `{name}`, whose `content_type` `{content_type}` is not an image type")
+            }
+            ErrorKind::DateMalformed(date) => write!(
+                f,
+                "`{date}` is not a date in EDTF at level 1 to the day or coarser, or names a day the \
+                 calendar does not have"
+            ),
+            ErrorKind::IntervalBackwards(date) => {
+                write!(f, "`{date}` ends before it starts, or names one date at both ends")
+            }
+            ErrorKind::StatementNotAUri(text) => write!(f, "`{text}` is not a URI"),
+            ErrorKind::RestrictionNotRepeated { until, found: None } => write!(
+                f,
+                "is held by a bundle restricted until {until}, and carries no `restricted_until` of its own"
+            ),
+            ErrorKind::RestrictionNotRepeated { until, found: Some(found) } => write!(
+                f,
+                "is held by a bundle restricted until {until}, and its own `restricted_until` of {found} is earlier"
+            ),
             ErrorKind::OverLimit { limit, max } => write!(f, "{}", limit.describe(*max)),
         }
     }
@@ -585,5 +771,11 @@ impl From<NameError> for ErrorKind {
 impl From<HashError> for ErrorKind {
     fn from(source: HashError) -> Self {
         ErrorKind::Hash(source)
+    }
+}
+
+impl From<PathError> for ErrorKind {
+    fn from(source: PathError) -> Self {
+        ErrorKind::Path(source)
     }
 }

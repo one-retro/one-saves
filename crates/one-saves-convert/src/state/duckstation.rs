@@ -582,7 +582,9 @@ mod tests {
             picture.id = 1;
             bundle.parts[1] = picture;
             bundle.parts.push(Part::new(2, *b"SAVE"));
-            bundle.parts.push(Part::new(3, *b"MORE").kind(PartKind::Aux).path("notes"));
+            bundle.parts.push(
+                Part::new(3, *b"MORE").kind(PartKind::Aux).path(one_saves::Path::name("notes").unwrap()),
+            );
             bundle.validate().unwrap();
 
             let rebuilt = write(&bundle, "ignored").unwrap();

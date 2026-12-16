@@ -30,7 +30,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use one_saves::{Bundle, Part, PartKind};
+use one_saves::{Bundle, Part, PartKind, Path};
 
 use crate::error::{Error, Result};
 use crate::state::image::{self, le32};
@@ -143,7 +143,7 @@ pub fn write(bundle: &Bundle, stem: &str) -> Result<Rebuilt> {
     let mut room = MAX_STATE - 16;
     let mut blocks = Vec::new();
     for part in &contents.aux {
-        let tag = part.path.as_deref().and_then(path_tag).ok_or_else(|| {
+        let tag = part.path.as_ref().and_then(path_tag).ok_or_else(|| {
             Error::NotConvertible(format!(
                 "part {} is not one of RetroArch's blocks, which an `aux` part names by its four-character tag",
                 part.id
@@ -342,18 +342,25 @@ fn rzip(plain: &[&[u8]]) -> Vec<u8> {
     out
 }
 
-/// The `path` an `aux` part takes for a block: its tag with the trailing space trimmed, or the tag
-/// in hex where it is not printable.
-fn tag_path(tag: [u8; 4]) -> String {
+/// The `path` an `aux` part takes for a block, as its one segment: its tag with the trailing space
+/// trimmed, or the tag in hex where it is not printable or is no segment, as `.`, `..` or a tag
+/// holding a slash is not.
+fn tag_path(tag: [u8; 4]) -> Path {
     let text = std::str::from_utf8(&tag).ok().map(|text| text.trim_end_matches(' '));
     match text {
-        Some(text) if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_graphic()) => text.to_owned(),
-        _ => format!("0x{:08x}", u32::from_be_bytes(tag)),
+        Some(text) if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_graphic()) => {
+            Path::name(text).ok()
+        }
+        _ => None,
     }
+    .unwrap_or_else(|| {
+        Path::name(format!("0x{:08x}", u32::from_be_bytes(tag))).expect("hex digits are a segment")
+    })
 }
 
 /// The tag an `aux` part's `path` names, the other way.
-fn path_tag(path: &str) -> Option<[u8; 4]> {
+fn path_tag(path: &Path) -> Option<[u8; 4]> {
+    let [path] = path.segments() else { return None };
     if let Some(hex) = path.strip_prefix("0x") {
         let value = u32::from_str_radix(hex, 16).ok().filter(|_| hex.len() == 8)?;
         return Some(value.to_be_bytes());
@@ -393,7 +400,7 @@ mod tests {
         assert_eq!(bundle.parts[0].payload.as_slice(), core.as_slice());
         assert_eq!(bundle.parts[0].slot, Some(3));
         assert_eq!(
-            (bundle.parts[1].kind.clone(), bundle.parts[1].path.as_deref()),
+            (bundle.parts[1].kind.clone(), bundle.parts[1].path.as_ref().map(ToString::to_string).as_deref()),
             (PartKind::Aux, Some("ACHV"))
         );
         assert_eq!(
@@ -436,11 +443,17 @@ mod tests {
 
     #[test]
     fn a_tag_round_trips_through_its_path() {
-        for tag in [*b"ACHV", *b"RPLY", *b"AB  ", [0, 1, 2, 3]] {
+        // A tag that is no path segment, as `.` and `..` and one holding a slash are not, goes in hex.
+        for tag in [*b"ACHV", *b"RPLY", *b"AB  ", [0, 1, 2, 3], *b".   ", *b"..  ", *b"A/B ", *b"A\\B "] {
             assert_eq!(path_tag(&tag_path(tag)), Some(tag));
         }
-        assert_eq!(tag_path(*b"MEM "), "MEM");
-        assert_eq!((path_tag("MEMORY"), path_tag(""), path_tag("0x123")), (None, None, None));
+        assert_eq!(tag_path(*b"MEM ").to_string(), "MEM");
+        assert_eq!(tag_path(*b"..  ").to_string(), "0x2e2e2020");
+        let path = |text: &str| Path::parse(text).unwrap();
+        assert_eq!(
+            (path_tag(&path("MEMORY")), path_tag(&path("0x123")), path_tag(&path("A/B"))),
+            (None, None, None)
+        );
     }
 
     /// Appends a block: its tag, its length, and its data padded with zeros to eight bytes.
@@ -497,8 +510,9 @@ mod tests {
         // Read in any order, written in RetroArch's: the replay, the core's data, then the rest.
         let file = wrapped(&[(*b"MEM ", b"CORE"), (*b"ACHV", b"cheevos"), (*b"RPLY", b"input log")]);
         let bundle = read(&self::file(&file, "game.state"), &options()).unwrap();
-        let paths: Vec<_> = bundle.parts[1..].iter().map(|part| part.path.as_deref()).collect();
-        assert_eq!(paths, [Some("ACHV"), Some("RPLY")], "in file order");
+        let paths: Vec<_> =
+            bundle.parts[1..].iter().map(|part| part.path.as_ref().map(ToString::to_string)).collect();
+        assert_eq!(paths, [Some("ACHV".to_owned()), Some("RPLY".to_owned())], "in file order");
 
         let rebuilt = write(&bundle, "game").unwrap();
         let expected = wrapped(&[(*b"RPLY", b"input log"), (*b"MEM ", b"CORE"), (*b"ACHV", b"cheevos")]);
@@ -617,7 +631,7 @@ mod tests {
         for path in [Some("extdata/4"), None] {
             let mut odd = bundle.clone();
             let mut part = Part::new(1, *b"MORE").kind(PartKind::Aux);
-            part.path = path.map(ToOwned::to_owned);
+            part.path = path.map(|path| Path::parse(path).unwrap());
             odd.parts.push(part);
             assert!(matches!(write(&odd, "game"), Err(Error::NotConvertible(_))), "{path:?}");
         }

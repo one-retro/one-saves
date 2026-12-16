@@ -90,7 +90,13 @@ pub fn write(bundle: &Bundle) -> Result<Vec<u8>> {
         // thing a writer cannot place freely. A save that arrived without an entry is data: it is
         // what the console writes for everything a game saves.
         let kind = dirent.first().copied().and_then(FileKind::from_byte).unwrap_or_default();
-        builder.add(Save { slot: 0, kind, name: save.path.unwrap_or_default(), dirent, data: save.bytes });
+        builder.add(Save {
+            slot: 0,
+            kind,
+            name: save.path.map(|path| path.to_string()).unwrap_or_default(),
+            dirent,
+            data: save.bytes,
+        });
     }
     builder.build().map_err(into_error)
 }
@@ -142,7 +148,7 @@ mod tests {
         assert_eq!(card.capacity, 102_400);
         assert_eq!(card.system_area.as_ref().map(Vec::len), Some(512));
 
-        assert_eq!(bundle.parts[0].path.as_deref(), Some("SONIC2___S01"));
+        assert_eq!(bundle.parts[0].path.as_ref().map(ToString::to_string).as_deref(), Some("SONIC2___S01"));
         assert_eq!(bundle.parts[0].dirent.as_ref().map(Vec::len), Some(32));
 
         let inner = Bundle::from_slice(&bundle.parts[0].payload).unwrap();

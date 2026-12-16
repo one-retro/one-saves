@@ -10,12 +10,14 @@ use std::collections::{HashMap, HashSet};
 
 use dcbor::prelude::*;
 
-use crate::codec::{BINDINGS, Strictness, check_path};
+use crate::archive::{Archive, check_archive, check_restriction};
+use crate::codec::{BINDINGS, Strictness};
 use crate::error::{Error, ErrorKind};
 use crate::extension::{Extension, Extensions, N64, N64Save};
 use crate::hash::HashValue;
-use crate::model::{Bundle, Game, Header, Part, PartKind, Recorded, Source, TakenWith};
+use crate::model::{Bundle, Game, Header, Medium, Memory, Part, PartKind, Recorded, Source, TakenWith};
 use crate::name::Slug;
+use crate::path::Path;
 use crate::shape::Shape;
 
 /// The two image types a screenshot takes, which any image library reads.
@@ -65,6 +67,8 @@ impl Bundle {
         self.check_card_format()?;
 
         let mut across = Across::new(&self.header);
+        // Each nested bundle's own restriction, which the archive map's says how late it has to be.
+        let mut held = Vec::new();
         for (index, part) in self.parts.iter().enumerate() {
             let path = format!("parts[{index}]");
             check_part_kind(part, &path)?;
@@ -79,11 +83,25 @@ impl Bundle {
                 &path,
             )?;
             if part.kind == PartKind::Bundle {
-                check_nested(part, &self.header, &path)?;
+                held.push((index, check_nested(part, &self.header, &path)?));
             } else if !part.verify() {
                 // A decoder handing this payload out would hand out something corrupt.
                 return Err(Error::at(path, ErrorKind::PayloadHashMismatch));
             }
+        }
+
+        if let Some(archive) = &self.archive {
+            let ids: HashSet<u64> = self.parts.iter().map(|part| part.id).collect();
+            check_archive(archive, |id| ids.contains(&id))?;
+        }
+        let until = self.restricted_until();
+        for (index, inner) in held {
+            check_restriction(until, inner, &format!("parts[{index}]"))?;
+        }
+        // An element left out at the end is not written, and one before an element the bundle
+        // carries is `null`, which `to_cbor` writes for a missing archive map.
+        if self.unknown.last().is_some_and(CBOR::is_null) {
+            return Err(Error::at("", ErrorKind::EndsInNull));
         }
         Ok(())
     }
@@ -118,8 +136,8 @@ impl Bundle {
             return Ok(());
         }
         let mut seen = HashMap::with_capacity(self.parts.len());
-        for (index, part) in self.parts.iter().enumerate() {
-            if let Some(first) = seen.insert((&part.kind, part.address()), part.id) {
+        for (index, part) in self.parts.iter().enumerate().filter(|(_, part)| is_addressed(part)) {
+            if let Some(first) = seen.insert((&part.kind, part.locator()), part.id) {
                 return Err(Error::at(
                     format!("parts[{index}]"),
                     ErrorKind::PartsShareAnAddress { first, second: part.id },
@@ -136,18 +154,18 @@ impl Bundle {
     /// or never, is one it has nowhere to put. Only a card holds `system` parts, which
     /// [`check_parts_against_shape`](Self::check_parts_against_shape) has already settled.
     fn check_system_entries(&self) -> Result<(), Error> {
-        let mut laid_down: HashSet<&str> = HashSet::new();
+        let mut laid_down: HashSet<&Path> = HashSet::new();
         for (index, part) in self.parts.iter().enumerate() {
             // A part without a path is refused on its own account, by `check_system_part`.
-            let Some(path) = part.path.as_deref().filter(|_| part.kind == PartKind::System) else {
+            let Some(path) = part.path.as_ref().filter(|_| part.kind == PartKind::System) else {
                 continue;
             };
-            if let Some((directory, _)) = path.rsplit_once('/')
+            if let Some(directory) = path.parent()
                 && !laid_down.contains(&directory)
             {
                 return Err(Error::at(
                     format!("parts[{index}]"),
-                    ErrorKind::SystemEntryBeforeItsDirectory { directory: directory.to_owned() },
+                    ErrorKind::SystemEntryBeforeItsDirectory { directory: directory.to_string() },
                 ));
             }
             laid_down.insert(path);
@@ -169,7 +187,7 @@ impl Bundle {
             let path = format!("parts[{index}]");
             check_dirent(part, format, &path)?;
             if part.kind == PartKind::Bundle
-                && let Some(name) = part.path.as_deref()
+                && let Some(name) = &part.path
             {
                 check_spelling(name, format, &format!("{path}.path"))?;
             }
@@ -248,6 +266,9 @@ impl Bundle {
                         "holds no `screenshot` part; a screenshot is a bundle of its own",
                     );
                 }
+                if let Some(&index) = positions(PartKind::Excerpt).first() {
+                    return refuse(index, name, NO_EXCERPT);
+                }
                 if *shape == Shape::Save
                     && let Some(&index) = positions(PartKind::Bundle).first()
                 {
@@ -313,6 +334,17 @@ fn check_system_area(header: &Header) -> Result<(), Error> {
 /// Why a `system` part is refused anywhere but on a card.
 const SYSTEM_ONLY_ON_A_CARD: &str = "holds no `system` part; an entry belonging to no game is a card's";
 
+/// Why an `excerpt` part is refused anywhere but in a state.
+const NO_EXCERPT: &str = "holds no `excerpt` part; an excerpt is the ROM a state's data points at";
+
+/// Whether a part is told apart from others of its kind by its `role`, `path` and `slot`.
+///
+/// An excerpt carries none of them: its place is its `offset` and `address`, which the rules on
+/// excerpts keep apart.
+fn is_addressed(part: &Part) -> bool {
+    part.kind != PartKind::Excerpt
+}
+
 /// Why a part with no `kind` is refused on a card.
 const BARE_SAVE_ON_A_CARD: &str = "holds each save as a `bundle` part, never as a bare save part";
 
@@ -337,6 +369,44 @@ struct Across {
     cartridge: Option<u64>,
     /// Whether a 64DD disk's save has held its area yet.
     area: bool,
+    /// Whether the header's `game` hashes the ROM, which an excerpt is of.
+    rom_hashes: bool,
+    /// The excerpts gone by.
+    excerpts: Excerpts,
+}
+
+/// What the excerpts gone by say about the next: how many bytes they hold, where the last sat, and
+/// how far each run reaches.
+///
+/// Excerpts are in ascending order of `offset`, so one overlaps or continues an earlier one where
+/// it starts no later than that one ends. Keeping the furthest end, rather than every run, answers
+/// that for each excerpt in one step, whatever the number of parts.
+#[derive(Default)]
+struct Excerpts {
+    /// The payload bytes they hold between them.
+    total: u64,
+    /// The last one's `offset` and `address`, which the next has to sort after.
+    previous: Option<(u64, Option<u64>)>,
+    /// Whether the first carried an `address`, which every other has to match.
+    addressed: Option<bool>,
+    /// The furthest any reaches, and the `id` that reaches it.
+    end: Option<(u64, u64)>,
+    /// The furthest one with an `address` reaches, for each distance between its address and its
+    /// offset: two with addresses are one run only where those are the same.
+    end_by_distance: HashMap<i128, (u64, u64)>,
+}
+
+impl Excerpts {
+    /// The largest number of bytes a state's excerpts hold between them.
+    const MAX_TOTAL: u64 = 16_384;
+}
+
+/// The further of two ends.
+fn further(a: Option<(u64, u64)>, b: (u64, u64)) -> (u64, u64) {
+    match a {
+        Some(a) if a.0 >= b.0 => a,
+        _ => b,
+    }
 }
 
 impl Across {
@@ -348,11 +418,73 @@ impl Across {
             card_socket: Socket::Unseen,
             cartridge: None,
             area: false,
+            rom_hashes: header.game.as_ref().is_some_and(|game| !game.rom_hashes.is_empty()),
+            excerpts: Excerpts::default(),
         }
+    }
+
+    /// Checks an excerpt, whose payload is `len` bytes, against the header and the excerpts before
+    /// it.
+    fn excerpt(&mut self, part: &Part, len: u64, path: &str) -> Result<(), Error> {
+        // An excerpt without one is refused by `check_part_kind` before it gets here.
+        let Some(offset) = part.offset else { return Ok(()) };
+        if !self.rom_hashes {
+            return Err(Error::at(path, ErrorKind::ExcerptWithoutRomHashes));
+        }
+        if let Some(requested) = part.requested
+            && len >= requested
+        {
+            return Err(Error::at(
+                format!("{path}.requested"),
+                ErrorKind::ExcerptRequestedNotLonger { len, requested },
+            ));
+        }
+        if len == 0 && part.requested.is_none() {
+            return Err(Error::at(format!("{path}.payload"), ErrorKind::ExcerptEmpty));
+        }
+
+        let excerpts = &mut self.excerpts;
+        excerpts.total = excerpts.total.saturating_add(len);
+        if excerpts.total > Excerpts::MAX_TOTAL {
+            return Err(Error::at(path, ErrorKind::ExcerptsOverLimit(excerpts.total)));
+        }
+        if *excerpts.addressed.get_or_insert(part.address.is_some()) != part.address.is_some() {
+            return Err(Error::at(path, ErrorKind::ExcerptsMixAddresses));
+        }
+        let at = (offset, part.address);
+        if excerpts.previous.is_some_and(|previous| at < previous) {
+            return Err(Error::at(path, ErrorKind::ExcerptsOutOfOrder));
+        }
+        excerpts.previous = Some(at);
+
+        // The run reaches as far as the excerpt asked for, which is past what the ROM held where
+        // it ended inside the run.
+        let end = (offset.saturating_add(part.requested.unwrap_or(len)), part.id);
+        let distance = part.address.map(|address| i128::from(address) - i128::from(offset));
+        let reached = match distance {
+            // Without addresses, excerpts are placed by their offsets alone, so any run before counts.
+            None => excerpts.end,
+            // With them, two are one run only where they are as far apart on the bus as in the ROM.
+            Some(distance) => excerpts.end_by_distance.get(&distance).copied(),
+        };
+        if let Some((reach, first)) = reached
+            && reach >= offset
+        {
+            return Err(Error::at(path, ErrorKind::ExcerptsOverlap { first, second: part.id }));
+        }
+        excerpts.end = Some(further(excerpts.end, end));
+        if let Some(distance) = distance {
+            let furthest = further(excerpts.end_by_distance.get(&distance).copied(), end);
+            excerpts.end_by_distance.insert(distance, furthest);
+        }
+        Ok(())
     }
 
     /// Checks one part, whose payload is `len` bytes, against the ones before it.
     fn part(&mut self, part: &Part, len: u64, path: &str) -> Result<(), Error> {
+        if part.kind == PartKind::Excerpt {
+            self.excerpt(part, len, path)?;
+        }
         match &self.shape {
             Shape::Device => {
                 if let Some(role) = &part.role
@@ -552,9 +684,6 @@ fn check_part_fields(part: &Part, header: &Header, path: &str) -> Result<(), Err
     if let Some(game) = &part.game {
         check_game(game, &format!("{path}.game"))?;
     }
-    if let Some(found) = &part.path {
-        check_path(found, &format!("{path}.path"))?;
-    }
     if part.dirent.as_ref().is_some_and(Vec::is_empty) {
         return Err(Error::at(format!("{path}.dirent"), ErrorKind::EmptyContainer));
     }
@@ -574,6 +703,26 @@ fn check_part_fields(part: &Part, header: &Header, path: &str) -> Result<(), Err
         return Err(Error::at(
             path,
             ErrorKind::KeyNotOnPart { kind: kind_name(&part.kind), field: "aspect" },
+        ));
+    }
+    // Where in the ROM bytes sat, only an excerpt says.
+    if part.kind != PartKind::Excerpt {
+        for (field, present) in [
+            ("offset", part.offset.is_some()),
+            ("address", part.address.is_some()),
+            ("requested", part.requested.is_some()),
+        ] {
+            if present {
+                return Err(Error::at(path, ErrorKind::KeyNotOnPart { kind: kind_name(&part.kind), field }));
+            }
+        }
+    }
+    // A name of its own as a file is for bytes nothing else names: an `aux` part's, or a kind a
+    // producer minted, which a decoder handles as one.
+    if part.filename.is_some() && !part.kind.is_aux() {
+        return Err(Error::at(
+            format!("{path}.filename"),
+            ErrorKind::FilenameNotOnAux(kind_name(&part.kind)),
         ));
     }
     match part.kind {
@@ -655,6 +804,7 @@ fn kind_name(kind: &PartKind) -> &'static str {
         PartKind::Save => "save",
         PartKind::State => "state",
         PartKind::Screenshot => "screenshot",
+        PartKind::Excerpt => "excerpt",
         PartKind::CardImage => "card-image",
         PartKind::Bundle => "bundle",
         PartKind::System => "system",
@@ -663,7 +813,7 @@ fn kind_name(kind: &PartKind) -> &'static str {
 }
 
 /// A part's kind and the address a consumer names it by: its `role`, `path` and `slot`.
-type Address = (PartKind, Option<crate::name::Slug>, Option<String>, Option<u64>);
+type Address = (PartKind, Option<crate::name::Slug>, Option<Path>, Option<u64>);
 
 /// The same rules [`Bundle::validate`] checks, applied a part at a time as a streaming reader meets
 /// them.
@@ -687,7 +837,12 @@ pub(crate) struct Checker {
     /// Every part's address so far, by kind, to the `id` that took it.
     addresses: HashMap<Address, u64>,
     /// Every `system` part's path so far, which is where a later one may sit.
-    laid_down: HashSet<String>,
+    laid_down: HashSet<Path>,
+    /// Every part's `id`, which a file in the archive map may name.
+    ids: HashSet<u64>,
+    /// Each nested bundle's index and its own `restricted_until`, which the archive map's says how
+    /// late it has to be.
+    held: Vec<(u64, Option<i64>)>,
     /// The header, which a part may not repeat and which says what an N64 part is.
     header: Header,
     /// What ties each part to the ones before it.
@@ -707,6 +862,8 @@ impl Checker {
             screenshots: 0,
             addresses: HashMap::new(),
             laid_down: HashSet::new(),
+            ids: HashSet::new(),
+            held: Vec::new(),
             header: header.clone(),
             across: Across::new(header),
         })
@@ -751,10 +908,11 @@ impl Checker {
             }
         }
         self.previous = Some(part.id);
+        self.ids.insert(part.id);
 
         self.check_shape(index, part)?;
 
-        if self.shape != Shape::Collection {
+        if self.shape != Shape::Collection && is_addressed(part) {
             let address = (part.kind.clone(), part.role.clone(), part.path.clone(), part.slot);
             if let Some(&first) = self.addresses.get(&address) {
                 return Err(Error::at(&path, ErrorKind::PartsShareAnAddress { first, second: part.id }));
@@ -763,23 +921,23 @@ impl Checker {
         }
 
         if part.kind == PartKind::System
-            && let Some(entry) = part.path.as_deref()
+            && let Some(entry) = &part.path
         {
-            if let Some((directory, _)) = entry.rsplit_once('/')
-                && !self.laid_down.contains(directory)
+            if let Some(directory) = entry.parent()
+                && !self.laid_down.contains(&directory)
             {
                 return Err(Error::at(
                     &path,
-                    ErrorKind::SystemEntryBeforeItsDirectory { directory: directory.to_owned() },
+                    ErrorKind::SystemEntryBeforeItsDirectory { directory: directory.to_string() },
                 ));
             }
-            self.laid_down.insert(entry.to_owned());
+            self.laid_down.insert(entry.clone());
         }
 
         if let Some(format) = &self.card_format {
             check_dirent(part, format, &path)?;
             if part.kind == PartKind::Bundle
-                && let Some(name) = part.path.as_deref()
+                && let Some(name) = &part.path
             {
                 check_spelling(name, format, &format!("{path}.path"))?;
             }
@@ -833,6 +991,7 @@ impl Checker {
                             "holds no `screenshot` part; a screenshot is a bundle of its own",
                         );
                     }
+                    PartKind::Excerpt => return refuse(name, NO_EXCERPT),
                     PartKind::Bundle if *shape == Shape::Save => {
                         return refuse("save", "holds no nested bundle");
                     }
@@ -871,6 +1030,25 @@ impl Checker {
                 "parts",
                 ErrorKind::PartNotInShape { shape: "state", reason: "holds exactly one `state` part" },
             ));
+        }
+        Ok(())
+    }
+
+    /// Notes the `restricted_until` of the nested bundle the part at `index` holds, once it has
+    /// been read.
+    pub(crate) fn held(&mut self, index: u64, restricted_until: Option<i64>) {
+        self.held.push((index, restricted_until));
+    }
+
+    /// Checks the archive map, or its absence, once it has arrived: its own rules, then that every
+    /// bundle held repeats its restriction.
+    pub(crate) fn archive(&self, archive: Option<&Archive>) -> Result<(), Error> {
+        if let Some(archive) = archive {
+            check_archive(archive, |id| self.ids.contains(&id))?;
+        }
+        let until = archive.and_then(Archive::restricted_until);
+        for &(index, inner) in &self.held {
+            check_restriction(until, inner, &format!("parts[{index}]"))?;
         }
         Ok(())
     }
@@ -1017,8 +1195,13 @@ const N64_CHARACTERS: &str = concat!(
 );
 
 /// A save's name on a card that holds something other than text for one is spelled the way the
-/// specification spells it there.
-fn check_spelling(name: &str, format: &str, path: &str) -> Result<(), Error> {
+/// specification spells it there, as the path's one segment.
+fn check_spelling(name: &Path, format: &str, path: &str) -> Result<(), Error> {
+    let name = match name.segments() {
+        [name] => name.as_str(),
+        // A card's directory holds a name, never a directory of them, so no spelling has two.
+        _ => "/",
+    };
     let (spelled, spelling) = match format {
         "neogeo-mc" => (
             is_neogeo_save_name(name),
@@ -1072,6 +1255,7 @@ fn check_part_kind(part: &Part, path: &str) -> Result<(), Error> {
         PartKind::State => "state",
         PartKind::Screenshot => "screenshot",
         PartKind::System => return check_system_part(part, path),
+        PartKind::Excerpt => return check_excerpt_part(part, path),
         _ => return Ok(()),
     };
     let screenshot = part.kind == PartKind::Screenshot;
@@ -1101,6 +1285,35 @@ fn check_part_kind(part: &Part, path: &str) -> Result<(), Error> {
             }
             Some(_) => {}
         }
+    }
+    Ok(())
+}
+
+/// Checks the keys an `excerpt` part takes: `offset`, which it requires, `address` and
+/// `requested`, and no other.
+///
+/// Its ROM is the one the header's `game` hashes, so it names no game of its own, and its bytes are
+/// the ROM's, with no media type and no place in any container.
+fn check_excerpt_part(part: &Part, path: &str) -> Result<(), Error> {
+    if part.offset.is_none() {
+        return Err(Error::at(path, ErrorKind::MissingKey("offset")));
+    }
+    let present = [
+        ("role", part.role.is_some()),
+        ("path", part.path.is_some()),
+        ("slot", part.slot.is_some()),
+        ("dirent", part.dirent.is_some()),
+        ("content_type", part.content_type.is_some()),
+        ("source", part.source.is_some()),
+        ("game", part.game.is_some()),
+        ("system", part.system.is_some()),
+        ("binding", part.binding.is_some()),
+        ("bound_to", part.bound_to.is_some()),
+        ("aspect", part.aspect.is_some()),
+        ("filename", part.filename.is_some()),
+    ];
+    if let Some((field, _)) = present.iter().find(|(_, present)| *present) {
+        return Err(Error::at(path, ErrorKind::KeyNotOnPart { kind: "excerpt", field }));
     }
     Ok(())
 }
@@ -1143,7 +1356,39 @@ fn check_game(game: &Game, path: &str) -> Result<(), Error> {
         return Err(Error::at(format!("{path}.game_id"), ErrorKind::EmptyContainer));
     }
     check_hashes(&game.rom_hashes, &format!("{path}.rom_hashes"))?;
+    if let Some(medium) = &game.medium {
+        check_medium(medium, &format!("{path}.medium"))?;
+    }
     check_no_n64(&game.extensions, path)
+}
+
+/// Checks what a medium says of itself: its kind's keys from 8 up, and each chip a size, a width a
+/// cell can have, and no empty text.
+///
+/// What a kind's own keys hold is its page's to say, and a bundle whose kind's keys break it is not
+/// malformed, so they are not looked inside.
+fn check_medium(medium: &Medium, path: &str) -> Result<(), Error> {
+    if let Some(&key) = medium.kind_keys.keys().find(|&&key| key < Medium::FIRST_KIND_KEY) {
+        return Err(Error::at(path, ErrorKind::MediumKeyNotTheKinds(key)));
+    }
+    for (index, memory) in medium.save.iter().flatten().enumerate() {
+        let path = format!("{path}.save[{index}]");
+        if memory.size == 0 {
+            return Err(Error::at(
+                format!("{path}.size"),
+                ErrorKind::Type { expected: "a size of one byte or more" },
+            ));
+        }
+        if memory.width.is_some_and(|width| !Memory::WIDTHS.contains(&width)) {
+            return Err(Error::at(format!("{path}.width"), ErrorKind::Type { expected: "4, 8 or 16" }));
+        }
+        for (field, text) in [("part", &memory.part), ("name", &memory.name)] {
+            if text.as_ref().is_some_and(String::is_empty) {
+                return Err(Error::at(format!("{path}.{field}"), ErrorKind::EmptyContainer));
+            }
+        }
+    }
+    check_no_n64(&medium.extensions, path)
 }
 
 /// Checks what a state was taken with.
@@ -1159,13 +1404,24 @@ fn check_taken_with(taken_with: &TakenWith, path: &str) -> Result<(), Error> {
         if firmware.is_empty() {
             return Err(Error::at(path, ErrorKind::EmptyContainer));
         }
-        for (file, hashes) in firmware {
-            let path = format!("{path}[{file:?}]");
-            check_path(file, &path)?;
-            if hashes.is_empty() {
+        // Keyed by path, so in ascending order of path with no path twice, as every such list is.
+        for (index, pair) in firmware.windows(2).enumerate() {
+            let [previous, next] = pair else { continue };
+            let at = format!("{path}[{}]", index + 1);
+            match previous.path.cmp(&next.path) {
+                std::cmp::Ordering::Less => {}
+                std::cmp::Ordering::Equal => {
+                    return Err(Error::at(at, ErrorKind::PathRepeated(next.path.to_string())));
+                }
+                std::cmp::Ordering::Greater => return Err(Error::at(at, ErrorKind::PathsOutOfOrder)),
+            }
+        }
+        for (index, file) in firmware.iter().enumerate() {
+            let path = format!("{path}[{index}].hashes");
+            if file.hashes.is_empty() {
                 return Err(Error::at(path, ErrorKind::EmptyContainer));
             }
-            check_hashes(hashes, &path)?;
+            check_hashes(&file.hashes, &path)?;
         }
     }
     if let Some(Recorded::Known(language)) = &taken_with.language
@@ -1219,7 +1475,7 @@ fn is_canonical_language(tag: &str) -> bool {
 ///
 /// Two digests of one algorithm name two different files, and nothing says which one the bundle
 /// means.
-fn check_hashes(hashes: &[HashValue], path: &str) -> Result<(), Error> {
+pub(crate) fn check_hashes(hashes: &[HashValue], path: &str) -> Result<(), Error> {
     for pair in hashes.windows(2) {
         let [previous, next] = pair else { continue };
         if previous.algorithm() == next.algorithm() {
@@ -1248,8 +1504,9 @@ pub(crate) fn check_holds(outer: &Shape, inner: &Shape) -> Result<(), ErrorKind>
     if holds { Ok(()) } else { Err(ErrorKind::PartNotInShape { shape, reason }) }
 }
 
-/// Checks the rules a `bundle` part carries, all of them past what a schema can see.
-fn check_nested(part: &Part, header: &Header, path: &str) -> Result<(), Error> {
+/// Checks the rules a `bundle` part carries, all of them past what a schema can see, and returns
+/// the nested bundle's own `restricted_until`, which the archive map around it may require.
+fn check_nested(part: &Part, header: &Header, path: &str) -> Result<Option<i64>, Error> {
     let outer = &header.shape;
     let bytes = &part.payload;
 
@@ -1258,6 +1515,7 @@ fn check_nested(part: &Part, header: &Header, path: &str) -> Result<(), Error> {
         Strictness::Decoder,
     )
     .map_err(|e| Error::at(path, ErrorKind::NestedPayloadNotABundle(Box::new(e))))?;
+    let restricted_until = inner.restricted_until();
 
     // The outer `sha256` is the inner bundle's identity, which is what makes extracting a save a
     // byte copy rather than a re-encode.
@@ -1269,7 +1527,7 @@ fn check_nested(part: &Part, header: &Header, path: &str) -> Result<(), Error> {
     // inner or outer shape this version does not define is not judged: its rules are in a
     // document this decoder has not seen, so the bundle round-trips rather than being rejected.
     if !outer.is_known() || !inner.shape().is_known() {
-        return Ok(());
+        return Ok(restricted_until);
     }
     check_holds(outer, inner.shape()).map_err(|kind| Error::at(path, kind))?;
 
@@ -1281,7 +1539,8 @@ fn check_nested(part: &Part, header: &Header, path: &str) -> Result<(), Error> {
         }
     }
 
-    inner.validate_inner().map_err(|e| e.within(&format!("{path}.payload")))
+    inner.validate_inner().map_err(|e| e.within(&format!("{path}.payload")))?;
+    Ok(restricted_until)
 }
 
 #[cfg(test)]
@@ -1290,26 +1549,31 @@ mod tests {
     use crate::model::Header;
     use crate::name::Slug;
 
+    fn path_of(text: &str) -> Path {
+        Path::parse(text).unwrap()
+    }
+
     fn bundle_of(parts: Vec<Part>) -> Bundle {
-        Bundle { header: Header::default(), parts }
+        Bundle { header: Header::default(), parts, ..Bundle::default() }
     }
 
     /// A collection holding these parts, which is the shape that holds a `bundle` part of any
     /// other.
     fn collection_of(parts: Vec<Part>) -> Bundle {
-        Bundle { header: Header::new(Shape::Collection), parts }
+        Bundle { header: Header::new(Shape::Collection), parts, ..Bundle::default() }
     }
 
     /// A save bundle as a `bundle` part, ready for a collection to hold.
     fn nested_save(id: u64) -> Part {
-        let inner = Bundle { header: Header::default(), parts: vec![Part::new(0, *b"SAVE")] };
+        let inner =
+            Bundle { header: Header::default(), parts: vec![Part::new(0, *b"SAVE")], ..Bundle::default() };
         Part::new(id, inner.to_vec().unwrap()).kind(PartKind::Bundle)
     }
 
     /// The smallest valid state: the core it loads into, and the core's data.
     fn state_of(parts: Vec<Part>) -> Bundle {
         let source = crate::Source::default().core(crate::Name::parse("mgba").unwrap());
-        Bundle { header: Header::new(Shape::State).source(source), parts }
+        Bundle { header: Header::new(Shape::State).source(source), parts, ..Bundle::default() }
     }
 
     fn state_part(id: u64) -> Part {
@@ -1318,6 +1582,27 @@ mod tests {
 
     fn screenshot_part(id: u64) -> Part {
         Part::new(id, *b"\x89PNG").kind(PartKind::Screenshot).content_type("image/png")
+    }
+
+    /// A state whose game names the ROM it ran, which is what an excerpt is a run of.
+    fn state_with_rom(parts: Vec<Part>) -> Bundle {
+        let mut state = state_of(parts);
+        state.header.game = Some(crate::Game::default().rom_hash(HashValue::sha256_of(b"ROM")));
+        state
+    }
+
+    /// The error a state with the core's data and these excerpts after it is refused with.
+    fn excerpts_refused(excerpts: Vec<Part>) -> (ErrorKind, String) {
+        let mut parts = vec![state_part(0)];
+        parts.extend(excerpts);
+        let error = state_with_rom(parts).validate().unwrap_err();
+        (error.kind().clone(), error.path().to_owned())
+    }
+
+    fn excerpts_taken(excerpts: Vec<Part>) {
+        let mut parts = vec![state_part(0)];
+        parts.extend(excerpts);
+        state_with_rom(parts).validate().unwrap();
     }
 
     #[test]
@@ -1419,6 +1704,7 @@ mod tests {
         let mut device = Bundle {
             header: Header::new(Shape::Device).system(Slug::parse("neogeo").unwrap()),
             parts: vec![nested_save(0).role(Slug::parse("internal").unwrap())],
+            ..Bundle::default()
         };
         device.header.extensions.insert(crate::extension::Rtc::new(987_251_696));
         device.validate().expect("an MVS board's clock on its device");
@@ -1442,7 +1728,7 @@ mod tests {
 
         // An in-game save beside the core's data and an `aux` part for the rest of the file are
         // both what a state holds.
-        let aux = Part::new(2, *b"ACHV").kind(PartKind::Aux).path("ACHV");
+        let aux = Part::new(2, *b"ACHV").kind(PartKind::Aux).path(path_of("ACHV"));
         state_of(vec![state_part(0), Part::new(1, *b"SAVE"), aux])
             .validate()
             .expect("a save and an aux part");
@@ -1463,7 +1749,8 @@ mod tests {
 
     #[test]
     fn a_screenshot_is_one_image_of_a_type_any_library_reads() {
-        let screenshot = |parts| Bundle { header: Header::new(Shape::Screenshot), parts };
+        let screenshot =
+            |parts| Bundle { header: Header::new(Shape::Screenshot), parts, ..Bundle::default() };
         screenshot(vec![screenshot_part(0)]).validate().expect("one PNG");
         screenshot(vec![screenshot_part(0).content_type("image/jpeg")]).validate().expect("one JPEG");
 
@@ -1512,7 +1799,7 @@ mod tests {
             &ErrorKind::KeyNotOnPart { kind: "state", field: "content_type" }
         );
         assert_eq!(
-            state_of(vec![state_part(0).path("SLOT1")]).validate().unwrap_err().kind(),
+            state_of(vec![state_part(0).path(path_of("SLOT1"))]).validate().unwrap_err().kind(),
             &ErrorKind::KeyNotOnPart { kind: "state", field: "path" }
         );
     }
@@ -1548,8 +1835,11 @@ mod tests {
             Bundle { header: save.header.clone().origin(crate::Origin::Auto), ..save.clone() },
             "origin",
         );
-        let screenshot =
-            Bundle { header: Header::new(Shape::Screenshot).taken_at(1), parts: vec![screenshot_part(0)] };
+        let screenshot = Bundle {
+            header: Header::new(Shape::Screenshot).taken_at(1),
+            parts: vec![screenshot_part(0)],
+            ..Bundle::default()
+        };
         screenshot.validate().expect("a screenshot has a moment it was taken");
         let with = crate::TakenWith::default().byte_order(crate::ByteOrder::Little);
         forbidden(Bundle { header: screenshot.header.clone().taken_with(with), ..screenshot }, "taken_with");
@@ -1562,10 +1852,12 @@ mod tests {
         let card = Bundle {
             header: Header::new(Shape::Card).card(crate::Card::new(Slug::parse("ps1-mc").unwrap(), 122_880)),
             parts: vec![nested_save(0)],
+            ..Bundle::default()
         };
         let mut device = Bundle {
             header: Header::new(Shape::Device).system(Slug::parse("n64").unwrap()),
             parts: vec![nested_save(0)],
+            ..Bundle::default()
         };
         device.parts[0].role = Some(Slug::parse("cartridge").unwrap());
         for bundle in [card, device, collection_of(vec![nested_save(0)])] {
@@ -1591,9 +1883,10 @@ mod tests {
                 .card(crate::Card::new(Slug::parse("ps2-mc").unwrap(), 8_388_608)),
             parts: vec![
                 nested_save(0),
-                Part::new(1, Vec::new()).kind(PartKind::System).path("BWNETCNF"),
-                Part::new(2, *b"NET").kind(PartKind::System).path("BWNETCNF/BWNETCNF"),
+                Part::new(1, Vec::new()).kind(PartKind::System).path(path_of("BWNETCNF")),
+                Part::new(2, *b"NET").kind(PartKind::System).path(path_of("BWNETCNF/BWNETCNF")),
             ],
+            ..Bundle::default()
         }
     }
 
@@ -1627,7 +1920,8 @@ mod tests {
     fn card_of(format: &str, name: &str, dirent: &[u8]) -> Bundle {
         Bundle {
             header: Header::new(Shape::Card).card(crate::Card::new(Slug::parse(format).unwrap(), 32_768)),
-            parts: vec![nested_save(0).path(name).dirent(dirent.to_vec())],
+            parts: vec![nested_save(0).path(path_of(name)).dirent(dirent.to_vec())],
+            ..Bundle::default()
         }
     }
 
@@ -1645,7 +1939,8 @@ mod tests {
         let file = |dirent: Vec<u8>| {
             let inner = Bundle {
                 header: Header::default(),
-                parts: vec![Part::new(0, *b"DATA").path("BASLUS-20312").dirent(dirent)],
+                parts: vec![Part::new(0, *b"DATA").path(path_of("BASLUS-20312")).dirent(dirent)],
+                ..Bundle::default()
             };
             Bundle {
                 header: Header::new(Shape::Card)
@@ -1653,9 +1948,10 @@ mod tests {
                 parts: vec![
                     Part::new(0, inner.to_vec().unwrap())
                         .kind(PartKind::Bundle)
-                        .path("BASLUS-20312")
+                        .path(path_of("BASLUS-20312"))
                         .dirent(vec![0; 512]),
                 ],
+                ..Bundle::default()
             }
         };
         file(vec![0; 512]).validate().expect("a file's entry is 512 bytes too");
@@ -1730,7 +2026,7 @@ mod tests {
 
         // A save's directory is not a system part's to put a file in.
         let mut misfiled = card_with_a_system_folder();
-        misfiled.parts[2].path = Some("BASLUS-20312/icon.sys".into());
+        misfiled.parts[2].path = Some(path_of("BASLUS-20312/icon.sys"));
         assert_eq!(
             misfiled.validate().unwrap_err().kind(),
             &ErrorKind::SystemEntryBeforeItsDirectory { directory: "BASLUS-20312".into() }
@@ -1739,7 +2035,7 @@ mod tests {
 
     #[test]
     fn only_a_card_carries_an_entry_belonging_to_no_game() {
-        let entry = || Part::new(1, *b"NET").kind(PartKind::System).path("BWNETCNF/BWNETCNF");
+        let entry = || Part::new(1, *b"NET").kind(PartKind::System).path(path_of("BWNETCNF/BWNETCNF"));
         let reason = SYSTEM_ONLY_ON_A_CARD;
 
         let save = bundle_of(vec![Part::new(0, *b"SAVE"), entry()]);
@@ -1750,6 +2046,7 @@ mod tests {
         let mut device = Bundle {
             header: Header::new(Shape::Device).system(Slug::parse("ps2").unwrap()),
             parts: vec![nested_save(0), entry().role(Slug::parse("memcard-1").unwrap())],
+            ..Bundle::default()
         };
         device.parts[0].role = Some(Slug::parse("memcard-2").unwrap());
         assert_eq!(
@@ -1771,15 +2068,147 @@ mod tests {
     }
 
     #[test]
+    fn an_excerpt_is_a_run_of_the_rom_a_state_names() {
+        let excerpt = Part::excerpt;
+        // Two need no role, path or slot to tell them apart: their offsets do.
+        excerpts_taken(vec![excerpt(1, 0x10, vec![1; 4]), excerpt(2, 0x20, vec![2; 4])]);
+
+        // Only a state has a ROM it ran, and only one whose game names that ROM can say which.
+        let error = state_of(vec![state_part(0), excerpt(1, 0, vec![1])]).validate().unwrap_err();
+        assert_eq!((error.kind(), error.path()), (&ErrorKind::ExcerptWithoutRomHashes, "parts[1]"));
+        let error = bundle_of(vec![Part::new(0, *b"SAVE"), excerpt(1, 0, vec![1])]).validate().unwrap_err();
+        assert_eq!(error.kind(), &ErrorKind::PartNotInShape { shape: "save", reason: NO_EXCERPT });
+
+        // Its place is its offset, which it needs, and none of the keys that name a part.
+        assert_eq!(
+            excerpts_refused(vec![Part::new(1, vec![1]).kind(PartKind::Excerpt)]),
+            (ErrorKind::MissingKey("offset"), "parts[1]".to_owned())
+        );
+        assert_eq!(
+            excerpts_refused(vec![excerpt(1, 0, vec![1]).role(Slug::parse("primary").unwrap())]).0,
+            ErrorKind::KeyNotOnPart { kind: "excerpt", field: "role" }
+        );
+        assert_eq!(
+            excerpts_refused(vec![excerpt(1, 0, vec![1]).path(path_of("rom"))]).0,
+            ErrorKind::KeyNotOnPart { kind: "excerpt", field: "path" }
+        );
+        // And no other kind says where in the ROM it sat.
+        for (part, field) in [
+            (state_part(0).offset(0), "offset"),
+            (state_part(0).address(0x8000), "address"),
+            (state_part(0).requested(4), "requested"),
+        ] {
+            let error = state_with_rom(vec![part]).validate().unwrap_err();
+            assert_eq!(error.kind(), &ErrorKind::KeyNotOnPart { kind: "state", field }, "{field}");
+        }
+    }
+
+    #[test]
+    fn an_excerpt_cut_short_by_the_rom_says_what_it_asked_for() {
+        let excerpt = Part::excerpt;
+        // The ROM ended inside the run: the payload holds what it had, and `requested` the rest.
+        excerpts_taken(vec![excerpt(1, 0x7FFE, vec![1; 2]).requested(8)]);
+        excerpts_taken(vec![excerpt(1, 0x8000, vec![]).requested(8)]);
+        assert_eq!(
+            excerpts_refused(vec![excerpt(1, 0, vec![1; 4]).requested(4)]),
+            (ErrorKind::ExcerptRequestedNotLonger { len: 4, requested: 4 }, "parts[1].requested".to_owned())
+        );
+        assert_eq!(
+            excerpts_refused(vec![excerpt(1, 0, vec![])]),
+            (ErrorKind::ExcerptEmpty, "parts[1].payload".to_owned())
+        );
+    }
+
+    #[test]
+    fn excerpts_run_in_order_and_neither_overlap_nor_continue() {
+        let excerpt = Part::excerpt;
+        let overlap = |first, second| (ErrorKind::ExcerptsOverlap { first, second }, "parts[2]".to_owned());
+        assert_eq!(
+            excerpts_refused(vec![excerpt(1, 0x10, vec![1; 4]), excerpt(2, 0x08, vec![2; 4])]),
+            (ErrorKind::ExcerptsOutOfOrder, "parts[2]".to_owned())
+        );
+        assert_eq!(
+            excerpts_refused(vec![excerpt(1, 0x10, vec![1; 4]), excerpt(2, 0x12, vec![2; 4])]),
+            overlap(1, 2)
+        );
+        // One that picks up where the last ended is the same run, which goes as one excerpt.
+        assert_eq!(
+            excerpts_refused(vec![excerpt(1, 0x10, vec![1; 4]), excerpt(2, 0x14, vec![2; 4])]),
+            overlap(1, 2)
+        );
+        excerpts_taken(vec![excerpt(1, 0x10, vec![1; 4]), excerpt(2, 0x15, vec![2; 4])]);
+        // A run reaches as far as it asked, past what the ROM held.
+        assert_eq!(
+            excerpts_refused(vec![excerpt(1, 0x10, vec![1; 2]).requested(8), excerpt(2, 0x16, vec![2; 4])]),
+            overlap(1, 2)
+        );
+
+        // A state's excerpts all carry an address or none does, wherever they sit.
+        let mixed = (ErrorKind::ExcerptsMixAddresses, "parts[2]".to_owned());
+        assert_eq!(
+            excerpts_refused(vec![
+                excerpt(1, 0x10, vec![1; 4]).address(0x8010),
+                excerpt(2, 0x40, vec![2; 4])
+            ]),
+            mixed
+        );
+        assert_eq!(
+            excerpts_refused(vec![
+                excerpt(1, 0x10, vec![1; 4]),
+                excerpt(2, 0x40, vec![2; 4]).address(0x8040)
+            ]),
+            mixed
+        );
+        // Two with addresses are one run only where the bus and the ROM agree on the distance
+        // between them: a mirror is the same bytes read at another address.
+        excerpts_taken(vec![
+            excerpt(1, 0x10, vec![1; 4]).address(0x8010),
+            excerpt(2, 0x10, vec![1; 4]).address(0xC010),
+        ]);
+        assert_eq!(
+            excerpts_refused(vec![
+                excerpt(1, 0x10, vec![1; 4]).address(0xC010),
+                excerpt(2, 0x10, vec![1; 4]).address(0x8010)
+            ])
+            .0,
+            ErrorKind::ExcerptsOutOfOrder
+        );
+        assert_eq!(
+            excerpts_refused(vec![
+                excerpt(1, 0x10, vec![1; 4]).address(0x8010),
+                excerpt(2, 0x14, vec![2; 4]).address(0x8014)
+            ]),
+            overlap(1, 2)
+        );
+    }
+
+    #[test]
+    fn a_states_excerpts_come_to_16_kib_at_most() {
+        let excerpt = Part::excerpt;
+        excerpts_taken(vec![excerpt(1, 0, vec![1; 8192]), excerpt(2, 0x10000, vec![2; 8192])]);
+        assert_eq!(
+            excerpts_refused(vec![excerpt(1, 0, vec![1; 8192]), excerpt(2, 0x10000, vec![2; 8193])]),
+            (ErrorKind::ExcerptsOverLimit(16_385), "parts[2]".to_owned())
+        );
+    }
+
+    #[test]
     fn each_firmware_file_names_its_hashes_once_each_in_tag_order() {
         use crate::hash::HashAlgorithm;
-        let with = |firmware: std::collections::BTreeMap<String, Vec<HashValue>>| {
+        use crate::model::FirmwareFile;
+        // Set as a field, since the setter would put the files in order.
+        let with = |firmware: Vec<FirmwareFile>| {
             let mut state = state_of(vec![state_part(0)]);
-            state.header.taken_with = Some(TakenWith::default().firmware(firmware));
+            let taken_with = TakenWith { firmware: Some(Recorded::Known(firmware)), ..TakenWith::default() };
+            state.header.taken_with = Some(taken_with);
             state.validate()
         };
-        let bios =
-            |hashes: Vec<HashValue>| std::collections::BTreeMap::from([("scph5501.bin".to_owned(), hashes)]);
+        let file = |name: &str, hashes: Vec<HashValue>| FirmwareFile {
+            path: path_of(name),
+            hashes,
+            unknown: crate::UnknownKeys::new(),
+        };
+        let bios = |hashes: Vec<HashValue>| vec![file("scph5501.bin", hashes)];
         // sha256 is tag 18540 and sha1 18542, so this is their order.
         let sha256 = HashValue::new(HashAlgorithm::Sha256, vec![1; 32]).unwrap();
         let sha1 = HashValue::new(HashAlgorithm::Sha1, vec![2; 20]).unwrap();
@@ -1789,7 +2218,7 @@ mod tests {
         // one algorithm name two files, and nothing says which one the machine booted.
         let error = with(bios(vec![sha1.clone(), sha256.clone()])).unwrap_err();
         assert_eq!(error.kind(), &ErrorKind::RomHashesOutOfOrder);
-        assert_eq!(error.path(), r#"header.taken_with.firmware["scph5501.bin"]"#, "names the file");
+        assert_eq!(error.path(), "header.taken_with.firmware[0].hashes", "names the file");
         assert_eq!(
             with(bios(vec![sha256.clone(), HashValue::new(HashAlgorithm::Sha256, vec![3; 32]).unwrap()]))
                 .unwrap_err()
@@ -1799,8 +2228,26 @@ mod tests {
 
         // A file with no hash says nothing a null would not, and no file at all is what absence says.
         assert_eq!(with(bios(vec![])).unwrap_err().kind(), &ErrorKind::EmptyContainer);
-        let error = with(std::collections::BTreeMap::new()).unwrap_err();
+        let error = with(Vec::new()).unwrap_err();
         assert_eq!((error.kind(), error.path()), (&ErrorKind::EmptyContainer, "header.taken_with.firmware"));
+
+        // Keyed by path, so in order of path, segment by segment, and each path once.
+        let flash = || file("dc/dc_flash.bin", vec![sha256.clone()]);
+        let boot = || file("dc/dc_boot.bin", vec![sha256.clone()]);
+        with(vec![file("dc", vec![sha1.clone()]), boot(), flash()])
+            .expect("a path that runs out first sorts first");
+        let error = with(vec![flash(), boot()]).unwrap_err();
+        assert_eq!(
+            (error.kind(), error.path()),
+            (&ErrorKind::PathsOutOfOrder, "header.taken_with.firmware[1]")
+        );
+        assert_eq!(
+            with(vec![boot(), boot()]).unwrap_err().kind(),
+            &ErrorKind::PathRepeated("dc/dc_boot.bin".to_owned())
+        );
+        // The setter puts them in order.
+        let built = TakenWith::default().firmware(vec![flash(), boot()]);
+        assert_eq!(built.firmware, Some(Recorded::Known(vec![boot(), flash()])));
     }
 
     #[test]
@@ -1826,7 +2273,11 @@ mod tests {
     fn n64_save(chip: N64Save, len: usize) -> Bundle {
         let part =
             Part::new(0, vec![0xFF; len]).role(Slug::parse("cartridge").unwrap()).extension(N64::new(chip));
-        Bundle { header: Header::default().system(Slug::parse("n64").unwrap()), parts: vec![part] }
+        Bundle {
+            header: Header::default().system(Slug::parse("n64").unwrap()),
+            parts: vec![part],
+            ..Bundle::default()
+        }
     }
 
     #[test]
@@ -1850,7 +2301,7 @@ mod tests {
 
         // A chip's bytes the producer could not tell go as `aux`, with no key and no length.
         let mut unknown = n64_save(N64Save::Flash1m, 1000);
-        unknown.parts[0] = Part::new(0, vec![0; 1000]).kind(PartKind::Aux).path("game.sav");
+        unknown.parts[0] = Part::new(0, vec![0; 1000]).kind(PartKind::Aux).path(path_of("game.sav"));
         unknown.validate().expect("a file whose chip nobody could tell");
     }
 
@@ -1876,7 +2327,7 @@ mod tests {
     #[test]
     fn an_n64_bundle_holds_one_cartridge() {
         let mut two = n64_save(N64Save::Eeprom4k, 512);
-        let mut second = two.parts[0].clone().path("again");
+        let mut second = two.parts[0].clone().path(path_of("again"));
         second.id = 1;
         two.parts.push(second);
         assert_eq!(two.validate().unwrap_err().kind(), &ErrorKind::SecondCartridge { first: 0, second: 1 });
@@ -1907,6 +2358,7 @@ mod tests {
         let disk = |parts: Vec<Part>| Bundle {
             header: Header::default().system(Slug::parse("n64dd").unwrap()),
             parts,
+            ..Bundle::default()
         };
         disk(vec![Part::new(0, vec![0; 1_942_080])]).validate().expect("a type 5 disk's area");
         assert_eq!(
@@ -1920,7 +2372,7 @@ mod tests {
                 .kind(),
             ErrorKind::N64ddArea(_)
         ));
-        let two = vec![Part::new(0, vec![0; 1_942_080]), Part::new(1, vec![0; 1_942_080]).path("b")];
+        let two = vec![Part::new(0, vec![0; 1_942_080]), Part::new(1, vec![0; 1_942_080]).path(path_of("b"))];
         assert!(matches!(disk(two).validate().unwrap_err().kind(), ErrorKind::N64ddArea(_)));
     }
 
@@ -1929,6 +2381,7 @@ mod tests {
         let save = |len: usize| Bundle {
             header: Header::default().system(Slug::parse("nds").unwrap()),
             parts: vec![Part::new(0, vec![0xFF; len])],
+            ..Bundle::default()
         };
         for len in [512, 8192, 32_768, 65_536, 131_072, 262_144, 524_288, 1_048_576] {
             save(len).validate().unwrap_or_else(|e| panic!("{len}: {e}"));
@@ -1939,7 +2392,7 @@ mod tests {
         }
         // The file a producer could not tell the chip of goes as `aux`, which takes any length.
         let mut unknown = save(8 << 20);
-        unknown.parts[0] = Part::new(0, vec![0; 8 << 20]).kind(PartKind::Aux).path("game.srm");
+        unknown.parts[0] = Part::new(0, vec![0; 8 << 20]).kind(PartKind::Aux).path(path_of("game.srm"));
         unknown.validate().expect("an aux part is the producer's to size");
     }
 
@@ -1968,12 +2421,6 @@ mod tests {
         assert_eq!(
             with(TakenWith::default().options(std::collections::BTreeMap::new())).unwrap_err().kind(),
             &ErrorKind::EmptyContainer
-        );
-        let bios = HashValue::sha256_of(b"BIOS");
-        let firmware = std::collections::BTreeMap::from([("../bios.bin".to_owned(), vec![bios])]);
-        assert_eq!(
-            with(TakenWith::default().firmware(firmware)).unwrap_err().kind(),
-            &ErrorKind::PathForbidden
         );
     }
 

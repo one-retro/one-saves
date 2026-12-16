@@ -197,7 +197,7 @@ pub fn write(bundle: &Bundle) -> Result<Vec<u8>> {
     for save in nested_saves(bundle)? {
         builder.add(Save {
             slot: 0,
-            name: save.path.unwrap_or_default(),
+            name: save.path.map(|path| path.to_string()).unwrap_or_default(),
             dirent: save.dirent.unwrap_or_default(),
             data: save.bytes,
         });
@@ -290,7 +290,10 @@ mod tests {
         let bundle = read(&card, &CardOptions::default()).expect("reads");
 
         assert_eq!(bundle.parts[0].game.as_ref().unwrap().serial.as_deref(), Some("SLUS-00892"));
-        assert_eq!(bundle.parts[0].path.as_deref(), Some("BASLUSP00892042600"));
+        assert_eq!(
+            bundle.parts[0].path.as_ref().map(ToString::to_string).as_deref(),
+            Some("BASLUSP00892042600")
+        );
 
         let written = MemoryCard::parse(&write(&bundle).expect("writes")).expect("parses");
         let names: Vec<&str> = written.saves().iter().map(|save| save.name.as_str()).collect();
@@ -311,7 +314,10 @@ mod tests {
         assert_eq!(bundle.parts.len(), 3);
         assert!(bundle.header.game.is_none());
 
-        assert_eq!(bundle.parts[0].path.as_deref(), Some("BASCUS-94163FF7-S01"));
+        assert_eq!(
+            bundle.parts[0].path.as_ref().map(ToString::to_string).as_deref(),
+            Some("BASCUS-94163FF7-S01")
+        );
         assert_eq!(bundle.parts[0].slot, Some(1));
         assert_eq!(bundle.parts[0].dirent.as_ref().map(Vec::len), Some(128));
         assert_eq!(bundle.parts[2].game.as_ref().unwrap().serial.as_deref(), Some("SLUS-00594"));
@@ -382,7 +388,7 @@ mod tests {
         vgs.extend_from_slice(&card);
 
         let bundle = read(&vgs, &CardOptions::default()).expect("reads");
-        assert_eq!(bundle.parts[0].path.as_deref(), Some("BASLUS-00594"));
+        assert_eq!(bundle.parts[0].path.as_ref().map(ToString::to_string).as_deref(), Some("BASLUS-00594"));
         // The wrapper is not part of the card, so writing back gives the bare bytes.
         assert_eq!(write(&bundle).expect("writes"), card);
     }

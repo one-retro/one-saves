@@ -146,12 +146,16 @@ fn retroarch_saves_round_trip_with_the_clock_beside_them() {
     }
 }
 
-/// A Game Boy ROM header as `rom-id` reads one: the logo's opening bytes, and the cartridge type
-/// and save size it names, here a HuC-3 with 32 KiB of RAM. No game's code is in it.
+/// A Game Boy ROM header as `rom-id` reads one: the top half of the logo, which every boot ROM
+/// checks, and the cartridge type and save size it names, here a HuC-3 with 32 KiB of RAM. No
+/// game's code is in it.
 #[cfg(feature = "rom")]
 fn huc3_rom() -> Vec<u8> {
     let mut rom = vec![0u8; 0x8000];
-    rom[0x104..0x10C].copy_from_slice(&[0xCE, 0xED, 0x66, 0x66, 0xCC, 0x0D, 0x00, 0x0B]);
+    rom[0x104..0x11C].copy_from_slice(&[
+        0xCE, 0xED, 0x66, 0x66, 0xCC, 0x0D, 0x00, 0x0B, 0x03, 0x73, 0x00, 0x83, 0x00, 0x0C, 0x00, 0x0D, 0x00,
+        0x08, 0x11, 0x1F, 0x88, 0x89, 0x00, 0x0E,
+    ]);
     rom[0x134..0x13F].copy_from_slice(b"ROBOPON SUN");
     rom[0x147] = 0xFE;
     rom[0x149] = 3;

@@ -182,13 +182,14 @@ fn card_bundle(card: &MemoryCard, system: &str, options: &CardOptions) -> Result
 }
 
 /// A save's `path`: its NGH number in four hex digits, a dash, its sub-number in one, lowercase.
-fn path_of(ngh: u16, sub: u8) -> String {
-    format!("{ngh:04x}-{sub:x}")
+fn path_of(ngh: u16, sub: u8) -> one_saves::Path {
+    one_saves::Path::name(format!("{ngh:04x}-{sub:x}")).expect("hex digits and a dash are a segment")
 }
 
 /// The NGH number and sub-number a `path` spells, for a save that arrived without an entry.
-fn path_numbers(path: &str) -> Option<(u16, u8)> {
-    let (ngh, sub) = path.split_once('-')?;
+fn path_numbers(path: &one_saves::Path) -> Option<(u16, u8)> {
+    let [name] = path.segments() else { return None };
+    let (ngh, sub) = name.split_once('-')?;
     if ngh.len() != 4 || sub.len() != 1 {
         return None;
     }
@@ -285,7 +286,7 @@ fn build(bundle: &Bundle, size: usize) -> Result<Vec<u8>> {
         // to what its path spells, then to its serial and the first sub-number.
         let (sub, ngh) = match dirent.len() {
             neogeo_memcard::ENTRY_LEN => (dirent[0], u16::from_be_bytes([dirent[1], dirent[2]])),
-            _ => match save.path.as_deref().and_then(path_numbers) {
+            _ => match save.path.as_ref().and_then(path_numbers) {
                 Some((ngh, sub)) => (sub, ngh),
                 None => (0, ngh_from_serial(&save.inner).unwrap_or_default()),
             },
@@ -433,11 +434,12 @@ mod tests {
 
     #[test]
     fn a_path_spells_the_ngh_and_the_sub_number() {
-        assert_eq!(path_of(0x0201, 0), "0201-0");
-        assert_eq!(path_of(0x0250, 15), "0250-f", "lowercase");
-        assert_eq!(path_numbers("0250-f"), Some((0x0250, 15)));
+        assert_eq!(path_of(0x0201, 0).to_string(), "0201-0");
+        assert_eq!(path_of(0x0250, 15).to_string(), "0250-f", "lowercase");
+        assert_eq!(path_numbers(&path_of(0x0250, 15)), Some((0x0250, 15)));
         for unspelled in ["METAL SLUG X", "250-1", "0250-10", "0250"] {
-            assert_eq!(path_numbers(unspelled), None, "{unspelled}");
+            let path = one_saves::Path::parse(unspelled).unwrap();
+            assert_eq!(path_numbers(&path), None, "{unspelled}");
         }
     }
 }

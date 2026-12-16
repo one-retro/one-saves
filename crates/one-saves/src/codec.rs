@@ -8,14 +8,16 @@ use std::collections::BTreeMap;
 use dcbor::Simple;
 use dcbor::prelude::*;
 
+use crate::archive::decode_archive;
 use crate::error::{Error, ErrorKind};
 use crate::extension::Extensions;
 use crate::hash::{HashAlgorithm, HashValue};
 use crate::model::{
-    Aspect, BoundTo, Bundle, ByteOrder, Card, Game, GameId, Header, Origin, Part, PartKind, Recorded, Source,
-    TakenWith, UnknownKeys, WordSize,
+    Aspect, BoundTo, Bundle, ByteOrder, Card, CatalogId, FirmwareFile, Game, Header, Medium, Memory,
+    MemoryType, Origin, Part, PartKind, Recorded, Source, TakenWith, UnknownKeys, WordSize,
 };
 use crate::name::{Name, ReverseDnsName, Slug};
+use crate::path::{Path, PathError};
 use crate::shape::Shape;
 
 /// How strictly to read a bundle.
@@ -51,7 +53,12 @@ pub(crate) const BINDINGS: [(&str, &[u64]); 4] =
     [("device", &[0]), ("account", &[1]), ("device-account", &[0, 1]), ("medium", &[2])];
 
 /// Refuses, at [`Strictness::Schema`], a value a list the specification owns does not hold.
-fn listed(strictness: Strictness, field: &'static str, value: &str, known: bool) -> Result<(), Error> {
+pub(crate) fn listed(
+    strictness: Strictness,
+    field: &'static str,
+    value: &str,
+    known: bool,
+) -> Result<(), Error> {
     if strictness == Strictness::Schema && !known {
         return Err(Error::at(field, ErrorKind::UnknownValue { field, value: value.to_owned() }));
     }
@@ -73,7 +80,7 @@ pub(crate) struct Fields {
 
 impl Fields {
     /// Splits a map, rejecting a key that is neither an integer nor text.
-    fn split(map: &Map, path: &str) -> Result<Self, Error> {
+    pub(crate) fn split(map: &Map, path: &str) -> Result<Self, Error> {
         let mut fields = Fields::default();
         for (key, value) in map.iter() {
             fields.push(key, value.clone(), path)?;
@@ -104,8 +111,19 @@ impl Fields {
     }
 
     /// Takes one integer key out, leaving the rest to become `unknown`.
-    fn take(&mut self, key: i64) -> Option<CBOR> {
+    pub(crate) fn take(&mut self, key: i64) -> Option<CBOR> {
         self.ints.remove(&key)
+    }
+
+    /// Takes every unsigned key from `first` up out, for a map whose keys from there on belong to
+    /// someone else.
+    pub(crate) fn take_from(&mut self, first: u64) -> BTreeMap<u64, CBOR> {
+        let first = i64::try_from(first).unwrap_or(i64::MAX);
+        self.ints
+            .split_off(&first)
+            .into_iter()
+            .filter_map(|(key, value)| u64::try_from(key).ok().map(|key| (key, value)))
+            .collect()
     }
 
     /// Whatever integer keys are left, which belong to a later minor version.
@@ -133,7 +151,7 @@ impl Fields {
     }
 
     /// Rejects text keys, for the maps that do not admit extensions.
-    fn no_extensions(&self, path: &str) -> Result<(), Error> {
+    pub(crate) fn no_extensions(&self, path: &str) -> Result<(), Error> {
         if let Some((key, _)) = self.texts.first() {
             return Err(Error::at(
                 format!("{path}[{key:?}]"),
@@ -225,18 +243,18 @@ fn check_nesting(bytes: &[u8]) -> Result<(), ErrorKind> {
 
 // ---- small readers ---------------------------------------------------------------------------
 
-fn want_map<'a>(value: &'a CBOR, path: &str) -> Result<&'a Map, Error> {
+pub(crate) fn want_map<'a>(value: &'a CBOR, path: &str) -> Result<&'a Map, Error> {
     value.as_map().ok_or_else(|| Error::at(path, ErrorKind::Type { expected: "a map" }))
 }
 
-fn want_text(value: &CBOR, path: &str) -> Result<String, Error> {
+pub(crate) fn want_text(value: &CBOR, path: &str) -> Result<String, Error> {
     value
         .as_text()
         .map(ToOwned::to_owned)
         .ok_or_else(|| Error::at(path, ErrorKind::Type { expected: "a text string" }))
 }
 
-fn want_bytes(value: &CBOR, path: &str) -> Result<Vec<u8>, Error> {
+pub(crate) fn want_bytes(value: &CBOR, path: &str) -> Result<Vec<u8>, Error> {
     value
         .as_byte_string()
         .map(<[u8]>::to_vec)
@@ -244,7 +262,7 @@ fn want_bytes(value: &CBOR, path: &str) -> Result<Vec<u8>, Error> {
 }
 
 /// An optional text string, which is absent rather than empty.
-fn want_filled_text(value: &CBOR, path: &str) -> Result<String, Error> {
+pub(crate) fn want_filled_text(value: &CBOR, path: &str) -> Result<String, Error> {
     let text = want_text(value, path)?;
     if text.is_empty() {
         return Err(Error::at(path, ErrorKind::EmptyContainer));
@@ -253,7 +271,7 @@ fn want_filled_text(value: &CBOR, path: &str) -> Result<String, Error> {
 }
 
 /// An optional byte string, which is absent rather than empty.
-fn want_filled_bytes(value: &CBOR, path: &str) -> Result<Vec<u8>, Error> {
+pub(crate) fn want_filled_bytes(value: &CBOR, path: &str) -> Result<Vec<u8>, Error> {
     let bytes = want_bytes(value, path)?;
     if bytes.is_empty() {
         return Err(Error::at(path, ErrorKind::EmptyContainer));
@@ -261,7 +279,7 @@ fn want_filled_bytes(value: &CBOR, path: &str) -> Result<Vec<u8>, Error> {
     Ok(bytes)
 }
 
-fn want_uint(value: &CBOR, path: &str) -> Result<u64, Error> {
+pub(crate) fn want_uint(value: &CBOR, path: &str) -> Result<u64, Error> {
     match value.as_case() {
         CBORCase::Unsigned(n) => Ok(*n),
         _ => Err(Error::at(path, ErrorKind::Type { expected: "an unsigned integer" })),
@@ -289,12 +307,12 @@ impl Aspect {
     }
 }
 
-fn want_slug(value: &CBOR, path: &str) -> Result<Slug, Error> {
+pub(crate) fn want_slug(value: &CBOR, path: &str) -> Result<Slug, Error> {
     let text = want_text(value, path)?;
     Slug::parse(&text).map_err(|e| Error::at(path, ErrorKind::Name(e)))
 }
 
-fn want_name(value: &CBOR, path: &str) -> Result<Name, Error> {
+pub(crate) fn want_name(value: &CBOR, path: &str) -> Result<Name, Error> {
     let text = want_text(value, path)?;
     Name::parse(&text).map_err(|e| Error::at(path, ErrorKind::Name(e)))
 }
@@ -303,7 +321,7 @@ fn want_name(value: &CBOR, path: &str) -> Result<Name, Error> {
 ///
 /// Tag 1 also admits a float, which this format forbids. Left open, one instant would have two
 /// conforming encodings and the content hash would depend on which a producer picked.
-fn want_epoch(value: &CBOR, path: &str) -> Result<i64, Error> {
+pub(crate) fn want_epoch(value: &CBOR, path: &str) -> Result<i64, Error> {
     let CBORCase::Tagged(tag, inner) = value.as_case() else {
         return Err(Error::at(path, ErrorKind::Type { expected: "CBOR tag 1 over whole seconds" }));
     };
@@ -323,7 +341,7 @@ fn want_epoch(value: &CBOR, path: &str) -> Result<i64, Error> {
 }
 
 /// Reads a hash value: a raw digest under a tag naming its algorithm.
-fn want_hash(value: &CBOR, path: &str) -> Result<HashValue, Error> {
+pub(crate) fn want_hash(value: &CBOR, path: &str) -> Result<HashValue, Error> {
     let CBORCase::Tagged(tag, inner) = value.as_case() else {
         return Err(Error::at(path, ErrorKind::Type { expected: "a tagged digest" }));
     };
@@ -335,7 +353,7 @@ fn want_hash(value: &CBOR, path: &str) -> Result<HashValue, Error> {
 ///
 /// The tag is there so a generic CBOR tool can name the digest without knowing this format, and
 /// pinning the algorithm is what gives identity and dedup one answer rather than a choice.
-fn want_sha256(value: &CBOR, path: &str) -> Result<HashValue, Error> {
+pub(crate) fn want_sha256(value: &CBOR, path: &str) -> Result<HashValue, Error> {
     let hash = want_hash(value, path)?;
     if hash.algorithm() != HashAlgorithm::Sha256 {
         return Err(Error::at(path, ErrorKind::Type { expected: "a sha256 digest under tag 18540" }));
@@ -371,18 +389,63 @@ impl Bundle {
         if tag.value() != crate::BUNDLE_TAG {
             return Err(Error::at("", ErrorKind::NotABundle { found: Some(tag.value()) }));
         }
-        let items = envelope
-            .as_array()
-            .ok_or_else(|| Error::at("", ErrorKind::Type { expected: "a two-element array" }))?;
-        let [header, parts] = items else {
-            return Err(Error::at("", ErrorKind::Type { expected: "a two-element array" }));
+        let items =
+            envelope.as_array().ok_or_else(|| Error::at("", ErrorKind::Type { expected: ENVELOPE }))?;
+        let [header, parts, later @ ..] = items else {
+            return Err(Error::at("", ErrorKind::Type { expected: ENVELOPE }));
         };
 
         let header = decode_header(header, strictness)?;
         let parts = decode_parts(parts, strictness)?;
-
-        Ok(Bundle { header, parts })
+        let mut bundle = Bundle::new(header, parts);
+        for (index, element) in later.iter().enumerate() {
+            let index = index + 2;
+            let last = index == items.len() - 1;
+            if index == ARCHIVE {
+                bundle.archive = decode_archive_element(element, last, strictness)?;
+            } else {
+                bundle.unknown.push(decode_later_element(element, index, last, strictness)?);
+            }
+        }
+        Ok(bundle)
     }
+}
+
+/// What the top-level array is, as an error names it.
+pub(crate) const ENVELOPE: &str = "an array of the header, the parts, and any elements after them";
+
+/// Where the archive map sits in the top-level array.
+pub(crate) const ARCHIVE: usize = 2;
+
+/// Reads the third element of the top-level array: the archive map, or `null` where the bundle has
+/// none and carries an element after it.
+pub(crate) fn decode_archive_element(
+    element: &CBOR,
+    last: bool,
+    strictness: Strictness,
+) -> Result<Option<crate::archive::Archive>, Error> {
+    if element.is_null() {
+        // An element left out at the end is not written, so `null` is only ever a place kept.
+        return if last { Err(Error::at("", ErrorKind::EndsInNull)) } else { Ok(None) };
+    }
+    decode_archive(element, strictness).map(Some)
+}
+
+/// Reads an element past the archive map, which only a later version can have added: kept as it
+/// came by a decoder, and refused by the schema.
+pub(crate) fn decode_later_element(
+    element: &CBOR,
+    index: usize,
+    last: bool,
+    strictness: Strictness,
+) -> Result<CBOR, Error> {
+    if last && element.is_null() {
+        return Err(Error::at("", ErrorKind::EndsInNull));
+    }
+    if strictness == Strictness::Schema {
+        return Err(Error::at("", ErrorKind::UnknownElement(index)));
+    }
+    Ok(element.clone())
 }
 
 pub(crate) fn decode_header(value: &CBOR, strictness: Strictness) -> Result<Header, Error> {
@@ -472,8 +535,10 @@ fn decode_taken_with(value: &CBOR, path: &str, strictness: Strictness) -> Result
             })
         })
         .transpose()?;
-    let firmware =
-        fields.take(2).map(|v| recorded(&v, &format!("{path}.firmware"), decode_firmware)).transpose()?;
+    let firmware = fields
+        .take(2)
+        .map(|v| recorded(&v, &format!("{path}.firmware"), |v, path| decode_firmware(v, path, strictness)))
+        .transpose()?;
     let language =
         fields.take(3).map(|v| recorded(&v, &format!("{path}.language"), want_text)).transpose()?;
     let options =
@@ -493,20 +558,25 @@ fn decode_taken_with(value: &CBOR, path: &str, strictness: Strictness) -> Result
     })
 }
 
-/// Reads the files a machine booted: each path the core loads one from, to its hash values.
-fn decode_firmware(value: &CBOR, path: &str) -> Result<BTreeMap<String, Vec<HashValue>>, Error> {
-    let mut firmware = BTreeMap::new();
-    for (key, hashes) in want_map(value, path)?.iter() {
-        let file = want_text(key, path)?;
-        let at = format!("{path}[{file:?}]");
-        let items =
-            hashes.as_array().ok_or_else(|| Error::at(&at, ErrorKind::Type { expected: "an array" }))?;
-        let hashes = items
-            .iter()
-            .enumerate()
-            .map(|(index, item)| want_hash(item, &format!("{at}[{index}]")))
-            .collect::<Result<_, _>>()?;
-        firmware.insert(file, hashes);
+/// Reads the files a machine booted: each by the path the core loads it from, and its hash values.
+///
+/// Their order is `validate`'s to check, as `rom_hashes`' is.
+fn decode_firmware(value: &CBOR, path: &str, strictness: Strictness) -> Result<Vec<FirmwareFile>, Error> {
+    let items = value.as_array().ok_or_else(|| Error::at(path, ErrorKind::Type { expected: "an array" }))?;
+    let mut firmware = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let at = format!("{path}[{index}]");
+        let mut fields = Fields::split(want_map(item, &at)?, &at)?;
+        fields.no_extensions(&at)?;
+        let file = fields
+            .take(0)
+            .ok_or_else(|| Error::at(&at, ErrorKind::MissingKey("path")))
+            .and_then(|v| want_path(&v, &format!("{at}.path"), PathError::Empty.into()))?;
+        let hashes = fields
+            .take(1)
+            .ok_or_else(|| Error::at(&at, ErrorKind::MissingKey("hashes")))
+            .and_then(|v| want_hashes(&v, &format!("{at}.hashes")))?;
+        firmware.push(FirmwareFile { path: file, hashes, unknown: fields.unknown(&at, strictness)? });
     }
     Ok(firmware)
 }
@@ -527,34 +597,11 @@ fn decode_game(value: &CBOR, path: &str, strictness: Strictness) -> Result<Game,
     let mut fields = Fields::split(map, path)?;
     let extensions = fields.extensions(path)?;
 
-    let mut game_id = BTreeMap::new();
-    if let Some(ids) = fields.take(0) {
-        let path = format!("{path}.game_id");
-        let ids = want_map(&ids, &path)?;
-        // A resolver name is minted exactly as an extension key is, so it is checked the same way.
-        for (key, id) in ids.iter() {
-            let text = want_text(key, &path)?;
-            let name = ReverseDnsName::parse(&text)
-                .map_err(|e| Error::at(format!("{path}[{text:?}]"), ErrorKind::Name(e)))?;
-            let id = match id.as_case() {
-                CBORCase::Unsigned(n) => GameId::Uint(*n),
-                CBORCase::Text(t) if t.is_empty() => {
-                    return Err(Error::at(format!("{path}[{text:?}]"), ErrorKind::EmptyContainer));
-                }
-                CBORCase::Text(t) => GameId::Text(t.clone()),
-                _ => {
-                    return Err(Error::at(
-                        format!("{path}[{text:?}]"),
-                        ErrorKind::Type { expected: "an unsigned integer or a text string" },
-                    ));
-                }
-            };
-            game_id.insert(name, id);
-        }
-        if game_id.is_empty() {
-            return Err(Error::at(path, ErrorKind::EmptyContainer));
-        }
-    }
+    let game_id = fields
+        .take(0)
+        .map(|v| want_catalog_ids(&v, &format!("{path}.game_id")))
+        .transpose()?
+        .unwrap_or_default();
 
     let mut rom_hashes = Vec::new();
     if let Some(hashes) = fields.take(1) {
@@ -574,6 +621,8 @@ fn decode_game(value: &CBOR, path: &str, strictness: Strictness) -> Result<Game,
     let serial = fields.take(3).map(|v| want_filled_text(&v, &format!("{path}.serial"))).transpose()?;
     let title = fields.take(4).map(|v| want_filled_text(&v, &format!("{path}.title"))).transpose()?;
     let system = fields.take(5).map(|v| want_slug(&v, &format!("{path}.system"))).transpose()?;
+    let medium =
+        fields.take(6).map(|v| decode_medium(&v, &format!("{path}.medium"), strictness)).transpose()?;
 
     let game = Game {
         game_id,
@@ -582,6 +631,7 @@ fn decode_game(value: &CBOR, path: &str, strictness: Strictness) -> Result<Game,
         serial,
         title,
         system,
+        medium,
         extensions,
         unknown: fields.unknown(path, strictness)?,
     };
@@ -590,6 +640,79 @@ fn decode_game(value: &CBOR, path: &str, strictness: Strictness) -> Result<Game,
         return Err(Error::at(path, ErrorKind::EmptyContainer));
     }
     Ok(game)
+}
+
+/// Reads what a game's medium is: its kind, the memory it keeps a save in and its clock, which this
+/// version defines, and the kind's own keys from 8 up, kept as they came.
+fn decode_medium(value: &CBOR, path: &str, strictness: Strictness) -> Result<Medium, Error> {
+    let map = want_map(value, path)?;
+    let mut fields = Fields::split(map, path)?;
+    let extensions = fields.extensions(path)?;
+
+    let kind = fields
+        .take(0)
+        .ok_or_else(|| Error::at(path, ErrorKind::MissingKey("kind")))
+        .and_then(|v| want_slug(&v, &format!("{path}.kind")))?;
+    let save = fields
+        .take(1)
+        .map(|v| {
+            let at = format!("{path}.save");
+            // Empty says the medium keeps no save, which is not what leaving the key out says.
+            let items =
+                v.as_array().ok_or_else(|| Error::at(&at, ErrorKind::Type { expected: "an array" }))?;
+            items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| decode_memory(item, &format!("{at}[{index}]"), strictness))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
+    let clock = fields.take(2).map(|v| want_slug(&v, &format!("{path}.clock"))).transpose()?;
+    // The kind's keys are its page's to define, so this version keeps them whatever they hold.
+    let kind_keys = fields.take_from(Medium::FIRST_KIND_KEY);
+
+    Ok(Medium { kind, save, clock, kind_keys, extensions, unknown: fields.unknown(path, strictness)? })
+}
+
+/// Reads one chip a medium keeps a save in.
+fn decode_memory(value: &CBOR, path: &str, strictness: Strictness) -> Result<Memory, Error> {
+    let map = want_map(value, path)?;
+    let mut fields = Fields::split(map, path)?;
+    fields.no_extensions(path)?;
+
+    let memory_type = fields
+        .take(0)
+        .ok_or_else(|| Error::at(path, ErrorKind::MissingKey("type")))
+        .and_then(|v| want_slug(&v, &format!("{path}.type")))
+        .map(MemoryType::from_slug)?;
+    listed(strictness, "type", memory_type.as_str(), memory_type.is_known())?;
+    let size = fields
+        .take(1)
+        .ok_or_else(|| Error::at(path, ErrorKind::MissingKey("size")))
+        .and_then(|v| want_uint(&v, &format!("{path}.size")))?;
+    if size == 0 {
+        return Err(Error::at(
+            format!("{path}.size"),
+            ErrorKind::Type { expected: "a size of one byte or more" },
+        ));
+    }
+    let part = fields.take(2).map(|v| want_filled_text(&v, &format!("{path}.part"))).transpose()?;
+    // A width is 4, 8 or 16 bits, which a consumer reads the payload by, so any other is
+    // malformed rather than a later version's.
+    let width = fields
+        .take(3)
+        .map(|v| {
+            let at = format!("{path}.width");
+            want_uint(&v, &at)
+                .ok()
+                .and_then(|width| u8::try_from(width).ok())
+                .filter(|width| Memory::WIDTHS.contains(width))
+                .ok_or_else(|| Error::at(at, ErrorKind::Type { expected: "4, 8 or 16" }))
+        })
+        .transpose()?;
+    let name = fields.take(4).map(|v| want_filled_text(&v, &format!("{path}.name"))).transpose()?;
+
+    Ok(Memory { memory_type, size, part, width, name, unknown: fields.unknown(path, strictness)? })
 }
 
 fn decode_source(value: &CBOR, path: &str, strictness: Strictness) -> Result<Source, Error> {
@@ -751,14 +874,11 @@ pub(crate) fn decode_part_keys(
         }
     };
 
-    let path_field = match fields.take(3) {
-        None => None,
-        Some(v) => {
-            let text = want_text(&v, &format!("{path}.path"))?;
-            check_path(&text, &format!("{path}.path"))?;
-            Some(text)
-        }
-    };
+    // No path at all is how a part says it has none, so a path of no segments spells that out.
+    let path_field = fields
+        .take(3)
+        .map(|v| want_path(&v, &format!("{path}.path"), ErrorKind::DefaultSpelledOut("no path")))
+        .transpose()?;
 
     let slot = fields.take(4).map(|v| want_uint(&v, &format!("{path}.slot"))).transpose()?;
     let dirent = fields.take(5).map(|v| want_filled_bytes(&v, &format!("{path}.dirent"))).transpose()?;
@@ -790,6 +910,13 @@ pub(crate) fn decode_part_keys(
     let bound_to =
         fields.take(14).map(|v| decode_bound_to(&v, &format!("{path}.bound_to"), strictness)).transpose()?;
     let aspect = fields.take(15).map(|v| want_aspect(&v, &format!("{path}.aspect"))).transpose()?;
+    let filename = fields
+        .take(16)
+        .map(|v| want_path(&v, &format!("{path}.filename"), ErrorKind::DefaultSpelledOut("no filename")))
+        .transpose()?;
+    let offset = fields.take(17).map(|v| want_uint(&v, &format!("{path}.offset"))).transpose()?;
+    let address = fields.take(18).map(|v| want_uint(&v, &format!("{path}.address"))).transpose()?;
+    let requested = fields.take(19).map(|v| want_uint(&v, &format!("{path}.requested"))).transpose()?;
 
     Ok(Part {
         id,
@@ -806,6 +933,10 @@ pub(crate) fn decode_part_keys(
         binding,
         bound_to,
         aspect,
+        filename,
+        offset,
+        address,
+        requested,
         payload: Vec::new(),
         extensions: Extensions::new(),
         unknown: UnknownKeys::new(),
@@ -833,25 +964,96 @@ fn decode_bound_to(value: &CBOR, path: &str, strictness: Strictness) -> Result<B
     Ok(bound_to)
 }
 
-/// Checks a `path`: relative, at most 512 bytes, `/` between segments, and no segment empty, `.`
-/// or `..`.
+/// Reads a path: a list of text segments, each a name a filesystem holds as one.
 ///
-/// Each of those is a second spelling of an address, or one that climbs out of the container it
-/// names.
-pub(crate) fn check_path(text: &str, path: &str) -> Result<(), Error> {
-    if text.is_empty() {
-        return Err(Error::at(path, ErrorKind::DefaultSpelledOut("absent")));
+/// A path of no segments is refused with `empty`, which is [`DefaultSpelledOut`] where leaving the
+/// key out is how a part says it has no path, and [`Path`] wherever a path is required.
+///
+/// [`DefaultSpelledOut`]: ErrorKind::DefaultSpelledOut
+/// [`Path`]: ErrorKind::Path
+pub(crate) fn want_path(value: &CBOR, path: &str, empty: ErrorKind) -> Result<Path, Error> {
+    let items = value.as_array().ok_or_else(|| {
+        Error::at(path, ErrorKind::Type { expected: "a path, as an array of text segments" })
+    })?;
+    if items.is_empty() {
+        return Err(Error::at(path, empty));
     }
-    // The cap is in bytes rather than characters, since that is what a consumer sizing the head
-    // region actually has to budget for.
-    if text.len() > crate::MAX_PATH_LEN {
-        return Err(Error::at(path, ErrorKind::PathTooLong(text.len())));
+    let segments = items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| want_text(item, &format!("{path}[{index}]")))
+        .collect::<Result<Vec<_>, _>>()?;
+    Path::new(segments).map_err(|e| Error::at(path, ErrorKind::Path(e)))
+}
+
+/// Writes a path as its list of segments.
+pub(crate) fn path_cbor(path: &Path) -> CBOR {
+    path.segments().iter().map(|segment| CBOR::from(segment.as_str())).collect::<Vec<_>>().into()
+}
+
+/// Reads one entry's ids in the catalogs that hold it: a catalog's reverse-DNS name to an unsigned
+/// integer or a text string, never empty.
+pub(crate) fn want_catalog_ids(
+    value: &CBOR,
+    path: &str,
+) -> Result<BTreeMap<ReverseDnsName, CatalogId>, Error> {
+    let mut ids = BTreeMap::new();
+    // A catalog's name is minted exactly as an extension key is, so it is checked the same way.
+    for (key, id) in want_map(value, path)?.iter() {
+        let text = want_text(key, path)?;
+        let at = format!("{path}[{text:?}]");
+        let name = ReverseDnsName::parse(&text).map_err(|e| Error::at(&at, ErrorKind::Name(e)))?;
+        let id = match id.as_case() {
+            CBORCase::Unsigned(n) => CatalogId::Uint(*n),
+            CBORCase::Text(t) if t.is_empty() => return Err(Error::at(at, ErrorKind::EmptyContainer)),
+            CBORCase::Text(t) => CatalogId::Text(t.clone()),
+            _ => {
+                return Err(Error::at(
+                    at,
+                    ErrorKind::Type { expected: "an unsigned integer or a text string" },
+                ));
+            }
+        };
+        ids.insert(name, id);
     }
-    // A leading or trailing `/`, or two together, leaves an empty segment.
-    if text.split('/').any(|segment| matches!(segment, "" | "." | "..")) {
-        return Err(Error::at(path, ErrorKind::PathForbidden));
+    if ids.is_empty() {
+        return Err(Error::at(path, ErrorKind::EmptyContainer));
     }
-    Ok(())
+    Ok(ids)
+}
+
+/// Writes one entry's ids in the catalogs that hold it.
+pub(crate) fn catalog_ids_cbor(ids: &BTreeMap<ReverseDnsName, CatalogId>) -> CBOR {
+    let mut map = Map::new();
+    for (catalog, id) in ids {
+        match id {
+            CatalogId::Uint(n) => map.insert(catalog.as_str(), *n),
+            CatalogId::Text(t) => map.insert(catalog.as_str(), t.as_str()),
+        }
+    }
+    map.into()
+}
+
+/// Reads one file's hash values: a list that is never empty. Their order is `validate`'s.
+pub(crate) fn want_hashes(value: &CBOR, path: &str) -> Result<Vec<HashValue>, Error> {
+    let items = value.as_array().ok_or_else(|| Error::at(path, ErrorKind::Type { expected: "an array" }))?;
+    if items.is_empty() {
+        return Err(Error::at(path, ErrorKind::EmptyContainer));
+    }
+    items.iter().enumerate().map(|(index, item)| want_hash(item, &format!("{path}[{index}]"))).collect()
+}
+
+/// Reads a list that is never empty, each item by `read`.
+pub(crate) fn want_list<T>(
+    value: &CBOR,
+    path: &str,
+    mut read: impl FnMut(&CBOR, &str) -> Result<T, Error>,
+) -> Result<Vec<T>, Error> {
+    let items = value.as_array().ok_or_else(|| Error::at(path, ErrorKind::Type { expected: "an array" }))?;
+    if items.is_empty() {
+        return Err(Error::at(path, ErrorKind::EmptyContainer));
+    }
+    items.iter().enumerate().map(|(index, item)| read(item, &format!("{path}[{index}]"))).collect()
 }
 
 // ---- encoding --------------------------------------------------------------------------------
@@ -867,9 +1069,18 @@ impl Bundle {
     }
 
     /// Writes the bundle as a CBOR value, without validating it.
+    ///
+    /// An element left out at the end of the top-level array is not written, and one left out
+    /// before an element the bundle carries is `null`: a bundle with no archive and nothing after
+    /// it is two elements.
     #[must_use]
     pub fn to_cbor(&self) -> CBOR {
-        let envelope: CBOR = vec![self.header.to_cbor(), encode_parts(&self.parts)].into();
+        let mut elements = vec![self.header.to_cbor(), encode_parts(&self.parts)];
+        if self.archive.is_some() || !self.unknown.is_empty() {
+            elements.push(self.archive.as_ref().map_or_else(CBOR::null, crate::archive::Archive::to_cbor));
+        }
+        elements.extend(self.unknown.iter().cloned());
+        let envelope: CBOR = elements.into();
         CBORCase::Tagged(Tag::new(crate::BUNDLE_TAG, "1sav"), envelope).into()
     }
 }
@@ -878,7 +1089,7 @@ impl Bundle {
 ///
 /// Round-tripping these unchanged is the whole of what makes the format extensible: never drop
 /// one just because you do not recognise it.
-fn finish(mut map: Map, unknown: &UnknownKeys, extensions: &Extensions) -> CBOR {
+pub(crate) fn finish(mut map: Map, unknown: &UnknownKeys, extensions: &Extensions) -> CBOR {
     for (&key, value) in unknown {
         map.insert(key, value.clone());
     }
@@ -888,11 +1099,11 @@ fn finish(mut map: Map, unknown: &UnknownKeys, extensions: &Extensions) -> CBOR 
     map.into()
 }
 
-fn epoch_cbor(seconds: i64) -> CBOR {
+pub(crate) fn epoch_cbor(seconds: i64) -> CBOR {
     CBORCase::Tagged(Tag::new(1u64, "epoch"), seconds.into()).into()
 }
 
-fn hash_cbor(hash: &HashValue) -> CBOR {
+pub(crate) fn hash_cbor(hash: &HashValue) -> CBOR {
     CBORCase::Tagged(Tag::new(hash.tag(), hash.algorithm().name()), CBOR::to_byte_string(hash.digest()))
         .into()
 }
@@ -950,11 +1161,16 @@ impl TakenWith {
         put(&mut map, 0, self.byte_order.as_ref(), |order| order.as_str().into());
         put(&mut map, 1, self.word_size.as_ref(), |size| size.bits().into());
         put(&mut map, 2, self.firmware.as_ref(), |firmware| {
-            let mut files = Map::new();
-            for (file, hashes) in firmware {
-                files.insert(file.as_str(), hashes.iter().map(hash_cbor).collect::<Vec<_>>());
-            }
-            files.into()
+            firmware
+                .iter()
+                .map(|file| {
+                    let mut entry = Map::new();
+                    entry.insert(0u64, path_cbor(&file.path));
+                    entry.insert(1u64, file.hashes.iter().map(hash_cbor).collect::<Vec<_>>());
+                    finish(entry, &file.unknown, &Extensions::new())
+                })
+                .collect::<Vec<_>>()
+                .into()
         });
         put(&mut map, 3, self.language.as_ref(), |language| language.as_str().into());
         put(&mut map, 4, self.options.as_ref(), |options| {
@@ -975,14 +1191,7 @@ impl Game {
     pub fn to_cbor(&self) -> CBOR {
         let mut map = Map::new();
         if !self.game_id.is_empty() {
-            let mut ids = Map::new();
-            for (resolver, id) in &self.game_id {
-                match id {
-                    GameId::Uint(n) => ids.insert(resolver.as_str(), *n),
-                    GameId::Text(t) => ids.insert(resolver.as_str(), t.as_str()),
-                }
-            }
-            map.insert(0u64, ids);
+            map.insert(0u64, catalog_ids_cbor(&self.game_id));
         }
         if !self.rom_hashes.is_empty() {
             let hashes: Vec<CBOR> = self.rom_hashes.iter().map(hash_cbor).collect();
@@ -1000,7 +1209,49 @@ impl Game {
         if let Some(system) = &self.system {
             map.insert(5u64, system.as_str());
         }
+        if let Some(medium) = &self.medium {
+            map.insert(6u64, medium.to_cbor());
+        }
         finish(map, &self.unknown, &self.extensions)
+    }
+}
+
+impl Medium {
+    /// Writes the medium as a CBOR map.
+    #[must_use]
+    pub fn to_cbor(&self) -> CBOR {
+        let mut map = Map::new();
+        map.insert(0u64, self.kind.as_str());
+        if let Some(save) = &self.save {
+            map.insert(1u64, save.iter().map(Memory::to_cbor).collect::<Vec<_>>());
+        }
+        if let Some(clock) = &self.clock {
+            map.insert(2u64, clock.as_str());
+        }
+        for (key, value) in &self.kind_keys {
+            map.insert(*key, value.clone());
+        }
+        finish(map, &self.unknown, &self.extensions)
+    }
+}
+
+impl Memory {
+    /// Writes the chip as a CBOR map.
+    #[must_use]
+    pub fn to_cbor(&self) -> CBOR {
+        let mut map = Map::new();
+        map.insert(0u64, self.memory_type.as_str());
+        map.insert(1u64, self.size);
+        if let Some(part) = &self.part {
+            map.insert(2u64, part.as_str());
+        }
+        if let Some(width) = self.width {
+            map.insert(3u64, u64::from(width));
+        }
+        if let Some(name) = &self.name {
+            map.insert(4u64, name.as_str());
+        }
+        finish(map, &self.unknown, &Extensions::new())
     }
 }
 
@@ -1071,7 +1322,7 @@ impl Part {
             map.insert(2u64, role.as_str());
         }
         if let Some(path) = &self.path {
-            map.insert(3u64, path.as_str());
+            map.insert(3u64, path_cbor(path));
         }
         if let Some(slot) = self.slot {
             map.insert(4u64, slot);
@@ -1100,6 +1351,14 @@ impl Part {
         }
         if let Some(aspect) = self.aspect {
             map.insert(15u64, aspect.to_cbor());
+        }
+        if let Some(filename) = &self.filename {
+            map.insert(16u64, path_cbor(filename));
+        }
+        for (key, value) in [(17u64, self.offset), (18, self.address), (19, self.requested)] {
+            if let Some(value) = value {
+                map.insert(key, value);
+            }
         }
         map.insert(-1i64, CBOR::to_byte_string(&self.payload));
         finish(map, &self.unknown, &self.extensions)

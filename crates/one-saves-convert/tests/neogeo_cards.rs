@@ -66,8 +66,8 @@ fn reads_a_real_card_and_names_the_game_by_its_ngh() {
     assert!(bundle.parts.iter().all(|p| p.kind == PartKind::Bundle));
 
     // A card has no filenames, so a save's path spells its NGH number and its sub-number.
-    assert_eq!(bundle.parts[0].path.as_deref(), Some("0250-0"));
-    assert_eq!(bundle.parts[1].path.as_deref(), Some("0250-1"));
+    assert_eq!(bundle.parts[0].path.as_ref().map(ToString::to_string).as_deref(), Some("0250-0"));
+    assert_eq!(bundle.parts[1].path.as_ref().map(ToString::to_string).as_deref(), Some("0250-1"));
     for part in &bundle.parts {
         assert_eq!(part.game.as_ref().unwrap().serial.as_deref(), Some("NGH-0250"));
         assert_eq!(part.dirent.as_ref().map(Vec::len), Some(4));
@@ -83,7 +83,7 @@ fn reads_a_real_card_and_names_the_game_by_its_ngh() {
 fn the_other_fixture_is_the_same_card_with_a_different_game() {
     let bundle = read(&fixture("Fatal Fury 2"), &CardOptions::default()).expect("reads");
     assert_eq!(bundle.parts[0].game.as_ref().unwrap().serial.as_deref(), Some("NGH-0047"));
-    assert_eq!(bundle.parts[0].path.as_deref(), Some("0047-0"));
+    assert_eq!(bundle.parts[0].path.as_ref().map(ToString::to_string).as_deref(), Some("0047-0"));
 }
 
 #[test]
@@ -98,7 +98,7 @@ fn a_neo_geo_cd_card_is_the_same_format_at_a_bigger_size() {
     assert_eq!(card.system_area.as_ref().map(Vec::len), Some(64), "a header the same size");
 
     assert_eq!(bundle.parts.len(), 1);
-    assert_eq!(bundle.parts[0].path.as_deref(), Some("0201-0"));
+    assert_eq!(bundle.parts[0].path.as_ref().map(ToString::to_string).as_deref(), Some("0201-0"));
     assert_eq!(bundle.parts[0].game.as_ref().unwrap().serial.as_deref(), Some("NGH-0201"));
     // The only save here that spans more than one block: fourteen of them, chained.
     let inner = Bundle::from_slice(&bundle.parts[0].payload).expect("inner bundle");
@@ -194,7 +194,7 @@ fn a_card_an_earlier_release_carried_writes_back_and_reads_as_this_version() {
         card.capacity = (original.capacity() - reserved) as u64;
         card.system_area = Some(original.image()[..reserved].to_vec());
         for (part, save) in bundle.parts.iter_mut().zip(original.saves()) {
-            part.path = Some(save.title()).filter(|title| !title.is_empty());
+            part.path = one_saves::Path::name(save.title()).ok();
         }
         let bytes = bundle.to_cbor().to_cbor_data();
 
@@ -288,7 +288,7 @@ fn a_real_cabinet_reads_as_its_ram_and_its_card() {
     let card = nested(&bundle, 1);
     assert_eq!(card.header.card.as_ref().expect("a card").capacity, 2048);
     assert_eq!(card.parts.len(), 1);
-    assert_eq!(card.parts[0].path.as_deref(), Some("0250-0"));
+    assert_eq!(card.parts[0].path.as_ref().map(ToString::to_string).as_deref(), Some("0250-0"));
 
     assert_eq!(write(&bundle).expect("writes"), original, "the core's 73728 bytes, byte for byte");
 }
@@ -422,7 +422,7 @@ fn a_saves_title_is_carried_as_a_label() {
     let title = save.header.extensions.get::<Label>().expect("a label").title.clone();
 
     assert_eq!(title, "METAL SLUG X");
-    assert_eq!(part.path.as_deref(), Some("0250-0"));
+    assert_eq!(part.path.as_ref().map(ToString::to_string).as_deref(), Some("0250-0"));
 }
 
 /// A game that writes no title gets no label, rather than an empty one.

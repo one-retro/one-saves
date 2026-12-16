@@ -156,7 +156,7 @@ fn banks_of(bundle: &Bundle) -> Result<usize> {
 pub(crate) fn notes_of(bundle: &Bundle) -> Result<Vec<Note>> {
     let mut notes = Vec::new();
     for save in nested_saves(bundle)? {
-        let path = save.path.unwrap_or_default();
+        let path = save.path.map(|path| path.to_string()).unwrap_or_default();
         let (name, extension) = name_and_extension(&path);
         // The start page is the allocator's, and the builder writes its own over this one.
         let entry = save
@@ -250,7 +250,7 @@ mod tests {
         // The label belongs to no note, so splitting the pak would otherwise drop it.
         assert_eq!(card.system_area.as_ref().map(Vec::len), Some(32));
 
-        assert_eq!(bundle.parts[0].path.as_deref(), Some("MARIOKART"));
+        assert_eq!(bundle.parts[0].path.as_ref().map(ToString::to_string).as_deref(), Some("MARIOKART"));
         assert_eq!(bundle.parts[0].dirent.as_ref().map(Vec::len), Some(32));
         assert_eq!(bundle.parts[0].game.as_ref().unwrap().serial.as_deref(), Some("NUS-NMKJ"));
 
@@ -298,8 +298,9 @@ mod tests {
 
         let bundle = read(&pak, &CardOptions::default()).expect("reads");
         bundle.validate().expect("every path spelled the way the specification spells it");
-        let paths: Vec<Option<&str>> = bundle.parts.iter().map(|part| part.path.as_deref()).collect();
-        assert_eq!(paths, [Some("ゼルダノデンセツ"), Some("MARIOKART.A"), None]);
+        let paths: Vec<Option<String>> =
+            bundle.parts.iter().map(|part| part.path.as_ref().map(ToString::to_string)).collect();
+        assert_eq!(paths, [Some("ゼルダノデンセツ".to_owned()), Some("MARIOKART.A".to_owned()), None]);
         assert_eq!(bundle.parts[2].slot, Some(2), "the slot still says which note it is");
 
         // And the pak comes back as it was, each note from its own entry.
@@ -317,7 +318,7 @@ mod tests {
             save.header.game = Some(Game::default().serial(serial));
             bundle.parts[0] = one_saves::Part::new(0, save.to_vec().unwrap())
                 .kind(one_saves::PartKind::Bundle)
-                .path("MARIOKART64")
+                .path(one_saves::Path::name("MARIOKART64").unwrap())
                 .slot(0);
             let written = ControllerPak::parse(&write(&bundle).expect("writes")).expect("a pak");
             assert_eq!(written.notes()[0].game_code, "NKTE", "{serial}");
@@ -391,12 +392,12 @@ mod tests {
         assert_eq!(name_and_extension("MARIOKART64.A"), ("MARIOKART64", "A"));
         assert_eq!(name_and_extension("MR.DRILLER"), ("MR.DRILLER", ""), "no extension is seven long");
         assert_eq!(name_and_extension("GAME"), ("GAME", ""));
-        // A note's name can spell what no path is, since `/` and `.` are in the table.
-        for refused in ["", "/A", "A/../B", "A/", "A//B", ".", "A/./B"] {
+        // A note's name can spell what no path segment is, since `/` and `.` are in the table.
+        for refused in ["", "/A", "A/../B", "A/", "A//B", ".", "..", "A/./B", "A/B"] {
             assert_eq!(path_of_name(refused), None, "{refused:?}");
         }
-        for taken in [".A", "A/B", "..A"] {
-            assert_eq!(path_of_name(taken).as_deref(), Some(taken));
+        for taken in [".A", "..A", "A.B"] {
+            assert_eq!(path_of_name(taken).map(|path| path.to_string()).as_deref(), Some(taken));
         }
     }
 

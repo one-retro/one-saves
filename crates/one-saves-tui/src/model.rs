@@ -242,7 +242,7 @@ impl Card {
                     title: label
                         .as_ref()
                         .map(|(title, _)| title.clone())
-                        .or_else(|| part.path.clone())
+                        .or_else(|| part.path.as_ref().map(ToString::to_string))
                         .or_else(|| inner.as_ref().and_then(|save| save.header.game.as_ref()?.serial.clone()))
                         .unwrap_or_else(|| format!("save {index}")),
                     detail: label.and_then(|(_, detail)| detail),

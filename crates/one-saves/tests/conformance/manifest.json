@@ -1,11 +1,11 @@
 {
   "corpus": "Universal Saves Format conformance cases",
-  "spec_version": "0.12",
+  "spec_version": "0.13",
   "generated_from": "test/bundles.js",
   "counts": {
-    "valid": 57,
-    "round-trip": 8,
-    "invalid": 160
+    "valid": 79,
+    "round-trip": 18,
+    "invalid": 245
   },
   "cases": [
     {
@@ -19,42 +19,42 @@
       "name": "ps1-card",
       "expect": "valid",
       "file": "valid/ps1-card.cbor",
-      "sha256": "1ec3025e0cb3fd27a050fad2f5af123e8c5358a40f4e03bb1d85a3a90e79d5b2",
+      "sha256": "fc2cb4c10f60ac31395ca1feed0fadfcaa0eec752f563ebcd24737a932a12172",
       "note": "A PS1 card holding three saves, two of them for one game, and a PS2 card holding one save that is itself a directory of files. Between them they cover both nesting shapes a card takes."
     },
     {
       "name": "ps2-card",
       "expect": "valid",
       "file": "valid/ps2-card.cbor",
-      "sha256": "b1023ea286cfa9c6f7e78b85ee77395c4ffb615d8da3a9a879ac7c9616dda125",
+      "sha256": "94d027e8787636231dee6b0163192708f0a6b93f7da7861e63ee55476c563888",
       "note": "A PS1 card holding three saves, two of them for one game, and a PS2 card holding one save that is itself a directory of files. Between them they cover both nesting shapes a card takes."
     },
     {
       "name": "card-system-entries",
       "expect": "valid",
       "file": "valid/card-system-entries.cbor",
-      "sha256": "6bf3ee1087f3b4e92c3663341ee44f89a833f35bdff854c5ebdf4ef722d93051",
+      "sha256": "b9b40bccb3960b5716528cd4c52468406d92634149f43d6d4477cfd3950798dd",
       "note": "A PS2 card holding the console's network settings beside a game's save. The settings are no game's, so they are not a save: the directory is one `system` part with an empty payload, and each file in it another, after it."
     },
     {
       "name": "card-image-beside-splits",
       "expect": "valid",
       "file": "valid/card-image-beside-splits.cbor",
-      "sha256": "004db20ddc1802461e902624b8aae612f8acb38e69806aab544aebf8f637eeee",
+      "sha256": "51267f06d12c74b1cc1ccf383c3953aeb0442cc760e2449e1a7783d296b9bd47",
       "note": "A card-image kept alongside the split saves, which the spec allows so a producer can hold on to the deleted-save residue and free-block contents that splitting drops."
     },
     {
       "name": "card-system-area",
       "expect": "valid",
       "file": "valid/card-system-area.cbor",
-      "sha256": "30a775a3cea3deade019d5eec07bf8ae58e16f0cfa19eb046febaafa3f109aa7",
+      "sha256": "8eeb41ee0caec9689d1a183284658f667e04d1fd1592a40f9215f0a0e52a6db3",
       "note": "`system_area` carries the card-level bytes belonging to no save, so a writer can rebuild the card's own identity without a whole card-image. On an N64 pak those bytes are its 32-byte label."
     },
     {
       "name": "card-of-one-game",
       "expect": "valid",
       "file": "valid/card-of-one-game.cbor",
-      "sha256": "5e6b220aaaa17efd80a60e547f1a6e0665d606233544b24942db900dba737712",
+      "sha256": "686f4d962392509ea088c74f3ca7fc78dded677a841ca26abf092adef914eb9b",
       "note": "A card holding nothing but saves for one game, which is what Final Fantasy VII does to a PS1 card: one block per save, fifteen slots, no room for anything else. The header names the game, because here a single game really does describe the whole card. The `-Sxx` in the name is the game's own slot and the card's directory slot is a different number, so the two entries below are deliberately not aligned. The outer parts carry no index copy of the game: it would equal the header's, which absence already says."
     },
     {
@@ -68,21 +68,21 @@
       "name": "collection",
       "expect": "valid",
       "file": "valid/collection.cbor",
-      "sha256": "698daf37b796af7477777ae3736f897fef1c45afd72beb29abfc10a059f2c5bb",
+      "sha256": "ecbc18f185516e894e1b2a59c9d6bd6275fb72a4b21b477c9ba572eaf7628a6d",
       "note": "A collection: no system, no game, no card of its own, and entries that do not agree on a system. This is how one file spans systems, and the PS1 entry is itself a card holding saves."
     },
     {
       "name": "collection-of-devices",
       "expect": "valid",
       "file": "valid/collection-of-devices.cbor",
-      "sha256": "699c5dd4e4addedd95bb9c1c373591b618e161fb0d02d7353ad18f3e00957418",
+      "sha256": "256aeec3da4ea403239d2f410aba23a8880773cda9662e6d41d903d1ba8981f6",
       "note": "No depth is written down: a collection can hold a device, which holds a card, which holds saves. Each nested bundle is a shape its holder allows, so the chain ends on its own."
     },
     {
       "name": "device-with-a-clock",
       "expect": "valid",
       "file": "valid/device-with-a-clock.cbor",
-      "sha256": "175d27964c02843612882fee8a95b672514ec0d8c2ab1103ca7eb221143520f1",
+      "sha256": "fd0a33bfa57c5fc7dc3ef25eaaf4939ad94cf34f1a65cb9deaa9e9e0d13f9821",
       "note": "A console's own clock is on the device, since every game on it reads the one clock and no save holds it. An MVS board's uPD4990A, as ares keeps it: 2001-04-14 12:34:56, a Saturday, beside the board's backup RAM and the card in its slot."
     },
     {
@@ -117,15 +117,15 @@
       "name": "cartridge-and-pak",
       "expect": "valid",
       "file": "valid/cartridge-and-pak.cbor",
-      "sha256": "31932badd82f4a9b30764d6f3e786c87790b0bdd0c339e21eb8e85bf511d3369",
+      "sha256": "38f59812d57a7bf4f510dc62552f54c2df7295134073952226b6331680881cf5",
       "note": "An N64 cartridge beside its Controller Pak is a device of two components, each a nested bundle: the cartridge a save, the pak a card. A note is always a save on a card, so the pak stays a card even where it holds only this game's one note. The cartridge save's own part has the role `cartridge` and carries `x.1sav.n64`, so the save means the same lifted out of the device."
     },
     {
       "name": "n64-chip-unknown",
       "expect": "valid",
       "file": "valid/n64-chip-unknown.cbor",
-      "sha256": "cf44036ccac9d1a7334cc2e070aa52c58872ef9e59021c305e8df226317bf062",
-      "note": "A producer that cannot tell a cartridge's chip gives its bytes no `cartridge` part. A 131072-byte file is FlashRAM or 1 Mbit SRAM, so it carries the file whole as `aux`, for a consumer that can tell."
+      "sha256": "568fe07e15f1a39cc77edab6bfcd39df7ad9314751067cccdc80de0c1970980e",
+      "note": "A producer that cannot tell a cartridge's chip gives its bytes no `cartridge` part. A 131072-byte file is FlashRAM or 1 Mbit SRAM, so it carries the file whole as `aux`, under the file's name, for a consumer that can tell."
     },
     {
       "name": "n64-state-with-in-game-save",
@@ -145,14 +145,14 @@
       "name": "save-and-aux",
       "expect": "valid",
       "file": "valid/save-and-aux.cbor",
-      "sha256": "aa79b802e198a08c9d6a029510e9e683c78701481ca616b766ede174efe43a9f",
+      "sha256": "e2d9bb617883a1109b8767d308ad7342d640e6f3fc19d7c3ea0e2b13f404ec42",
       "note": "A save beside an `aux` part. The thumbnail is no save, so it names its type and rides along for a consumer that wants it."
     },
     {
       "name": "n64-pak-duplicate-note-names",
       "expect": "valid",
       "file": "valid/n64-pak-duplicate-note-names.cbor",
-      "sha256": "6cdd1179368bbf086e1a525968d02388a972754ec1012a40cdc28e7e18b5ffa5",
+      "sha256": "8363dfbdfda7c896334f8f855266cf142d225077fc2501fb70ac7cd9e8c80844",
       "note": "An N64 Controller Pak permits two notes with the same game code and note name, so `path` cannot tell them apart and the producer must carry `slot`. This is the case the uniqueness rule exists for, on real hardware."
     },
     {
@@ -222,49 +222,49 @@
       "name": "nds-card-unknown-chip",
       "expect": "valid",
       "file": "valid/nds-card-unknown-chip.cbor",
-      "sha256": "1cd6504e6cc7fe150fddd5ef09ec8dfa3e6117a6543254a2b11e745c89841410",
-      "note": "A file whose chip its producer cannot tell, as SkyEmu's 8 MiB is without the game, goes as `aux`, which takes any length."
+      "sha256": "3078a49fa22a668482c9530be6bfd99f924200379bc8352d0aca71b0c45eeecc",
+      "note": "A file whose chip its producer cannot tell, as SkyEmu's 8 MiB is without the game, goes as `aux`, which takes any length, named by its `filename`."
     },
     {
       "name": "saturn-backup",
       "expect": "valid",
       "file": "valid/saturn-backup.cbor",
-      "sha256": "fc6f051541cc9bc9bab8f4dcead27b4713ea8be7d0025c53d14e4bec9d36d743",
+      "sha256": "b232d8c72ab9cd7ba6f9bebf25e4cedc86ccb5d72d0799b36430c6acd625ae57",
       "note": "Saturn keeps a save's directory entry at the head of the save's own first block rather than in a directory region, which changes where a reader finds those 30 bytes and not whether they can be carried, so `dirent` holds them like any other format's. What follows them is the block chain, and a writer rewrites that in the payload instead."
     },
     {
       "name": "vmu-card",
       "expect": "valid",
       "file": "valid/vmu-card.cbor",
-      "sha256": "f71f2355029d316028cfd72ef93e993b8caf167a5177bf19c37597ac1b343a63",
+      "sha256": "3ab69b3a99c46c2a8498fb80d800f35e3e73eca297bf3aa783c74f35ef9ed9db",
       "note": "A Dreamcast VMU. Blocks are 512 bytes, so each payload is a run of them, and `capacity` is the whole 131072-byte data area even though only 200 of the card's 256 blocks are ever handed to a save: what fits is capacity minus what the format reserves, which is the writer's arithmetic and not a field here. `system_area` is the card's own colour and icon, which belong to no save on it. The first entry is a mini-game, which runs in place from flash, so a writer puts it back at block 0 and keeps it contiguous; the dirent's type byte is what says so, and this format never reads inside it."
     },
     {
       "name": "neogeo-card",
       "expect": "valid",
       "file": "valid/neogeo-card.cbor",
-      "sha256": "4166db35ec359c2bdd3c0fe8f41f2ffb5925d673e223969b2aa7b141f1cc2505",
+      "sha256": "401786f4c4dd15a3ae9c3db917e5e8a0aeea04be3da775a16588f7f889bdb34b",
       "note": "A Neo Geo memory card: the smallest card here, 2 KiB of 64-byte blocks behind a 4-byte directory entry. The entry holds no name, only a sub-number, the game's NGH number and the save's first block, so `path` spells the first two: `0201-0` is Metal Slug's save 0. The blocks are after the five the card reserves for itself. `system_area` is the card's 64-byte header block, which carries the cardholder username and the region of the console that formatted it, belonging to the card rather than to anything saved on it."
     },
     {
       "name": "n64-note-with-extension",
       "expect": "valid",
       "file": "valid/n64-note-with-extension.cbor",
-      "sha256": "d225d85bc879309c3bc96eab7cedcc65396666a659876dff573d78d6ecb8adc0",
+      "sha256": "a3501da7a1181275299e230dc811096cb7314aef17f40ef2c2e8382aa2de7855",
       "note": "An N64 note can carry an extension beside its 16-byte name. `path` joins the two with a dot, each decoded through the pak's own character table."
     },
     {
       "name": "gc-card",
       "expect": "valid",
       "file": "valid/gc-card.cbor",
-      "sha256": "4c4589958c6db7dc2fd2ca8528fb53e8bc233689d83339c82e2391bf0f494362",
+      "sha256": "27729ee3ff5109c517090e05218fa49c67d15c6f96df1401d3025980d28b2fbc",
       "note": "A GameCube Memory Card 59: 64 blocks of 8192 bytes, named for the 59 left once the header, the directory and the block allocation table have taken theirs, and `capacity` is all 64 of them. Taken from a real `.gci`, which is a 64-byte dirent followed by the payload and nothing else: `GFZE` plus `8P` for the serial, `f_zero.dat` for the path, and 32768 bytes of save, which is the four blocks the dirent claims. That is the block count being derivable rather than stored. The same dirent gives the save's first block as 5, the first block a GameCube card has free, and this format drops that number on the floor: it is true of the card it was read from and of no other. F-Zero GX also signs its save against the destination card's flash serial and refuses one that does not match, so a writer re-signs it on arrival rather than copying the payload untouched."
     },
     {
       "name": "ps1-multi-block-save",
       "expect": "valid",
       "file": "valid/ps1-multi-block-save.cbor",
-      "sha256": "58db21e2188b1fec7452866502385eda33d212f8250ffed43cc7ecfcf557fc35",
+      "sha256": "1bd8eff89a18bd8381da9fb9b016bfafa3ffa597c16136f2987b3b68524b3b83",
       "note": "A PS1 save spanning two blocks is one part of 16384 bytes. The card allocated two blocks and they may not have been adjacent, which is not recorded: block placement is the destination allocator's business."
     },
     {
@@ -299,7 +299,7 @@
       "name": "high-numbered-socket",
       "expect": "valid",
       "file": "valid/high-numbered-socket.cbor",
-      "sha256": "e123d6865d5447b1d6122feaad4f1866c9b421e1b2745b9bcca937f2f8204dda",
+      "sha256": "4b580c4e62f7bd169024976d113f7b9c156713a170bf6fa5da7cb629b0aeb32c",
       "note": "A numbered socket past anything the registry enumerates. Eight VMU slots across four Dreamcast controllers, and the prefix is what a consumer matches on, so a VMU read from `memcard-8` is understood without that role being listed."
     },
     {
@@ -334,8 +334,43 @@
       "name": "game-extension-keys",
       "expect": "valid",
       "file": "valid/game-extension-keys.cbor",
-      "sha256": "be7eac6b507a548977e7ba83935427c3f146b04c4b75e9ae85bd84c7e346e41f",
-      "note": "`game` takes extension keys too, for a clue none of its integer keys names. A cartridge reader that read only the ROM header has a serial and a title and no hash, and the header's revision byte beside them is what tells two releases sharing that serial apart. A consumer that does not recognise the key skips it when matching and hands it back unchanged."
+      "sha256": "b22b95401f59a28c4307cb4f37b26bf3b699fdcf11a1242b8a04306734f96290",
+      "note": "`game` takes extension keys too, for a clue none of its integer keys names, such as the name a DAT file gives the dump. A consumer that does not recognise the key skips it when matching and hands it back unchanged."
+    },
+    {
+      "name": "game-medium",
+      "expect": "valid",
+      "file": "valid/game-medium.cbor",
+      "sha256": "e10e7e102604a5a479ffc26936a8181be3362d9eee49f9abff5ff0edf11774f5",
+      "note": "What the cartridge is, read from its header by a producer that had the ROM. The North American Pokemon Crystal: an MBC3 with a clock, and 32 KiB of RAM a battery keeps. The `gb` kind's page defines the keys from 8 up."
+    },
+    {
+      "name": "game-medium-memory-in-full",
+      "expect": "valid",
+      "file": "valid/game-medium-memory-in-full.cbor",
+      "sha256": "31bb742ce84339d0571ff0f7018e9e78624befcf5cfdd49f939fbc3429ae3a15",
+      "note": "Every key a `save` entry has: an MBC7's EEPROM, a 93LC56 organised as 128 16-bit words."
+    },
+    {
+      "name": "game-medium-memory-named",
+      "expect": "valid",
+      "file": "valid/game-medium-memory-named.cbor",
+      "sha256": "4ac795655b4ff2d5f1d3168a85be6d7ae04c779db8a76102106f177ce5c062c4",
+      "note": "An empty `save` says the cartridge keeps none, which an absent one does not. Super Mario Bros. on NROM has nothing to keep, so this bundle is a state. An arcade board's save is a part for each chip, and the medium names each chip as the part's path does."
+    },
+    {
+      "name": "game-medium-saves-nothing",
+      "expect": "valid",
+      "file": "valid/game-medium-saves-nothing.cbor",
+      "sha256": "42780cd812faeac21857d54fab2f1acb9c535a0af7fb7d37885f084dafa56794",
+      "note": "An empty `save` says the cartridge keeps none, which an absent one does not. Super Mario Bros. on NROM has nothing to keep, so this bundle is a state. An arcade board's save is a part for each chip, and the medium names each chip as the part's path does."
+    },
+    {
+      "name": "game-medium-kind-unlisted",
+      "expect": "valid",
+      "file": "valid/game-medium-kind-unlisted.cbor",
+      "sha256": "d82b33889e0ec9632f75925d2d3ba25a889df1417376a4dd9af8caab309fb261",
+      "note": "A kind the Media page does not list. The format checks only that it is a slug, so a consumer that does not know it keeps the map and may still read `save` and `clock`."
     },
     {
       "name": "state-minimal",
@@ -348,7 +383,7 @@
       "name": "state-retroarch",
       "expect": "valid",
       "file": "valid/state-retroarch.cbor",
-      "sha256": "ba876fd8e8e157169eec34019f74c139816826d5d9ef88209a258bbab7555bd3",
+      "sha256": "508c000415b4d7a772d201112bcfc65f3663acb8ee07f3a5a6a9a9b57b952135",
       "note": "A RetroArch state in slot 3, with the screenshot RetroArch keeps beside it. The state part is the RASTATE file's memory block, unwrapped and decompressed. The achievement block is RetroArch's own and opaque, so it rides as an `aux` part named for the block it came from."
     },
     {
@@ -376,8 +411,8 @@
       "name": "state-taken-with",
       "expect": "valid",
       "file": "valid/state-taken-with.cbor",
-      "sha256": "d771a7ff6113643a3bfbb52a6e2c633a1cd551f324782a59f94f08001ce0b9aa",
-      "note": "Everything a state can record about what it was taken with: the host's byte order and word size, the BIOS the machine booted, the machine's language setting and the core's options."
+      "sha256": "edc2391f1216af8e9d77be867b63a9c0bdf68af410a048876f4de03d7ed02570",
+      "note": "Everything a state can record about what it was taken with: the host's byte order and word size, the BIOS and flash the machine booted, in order of path, the machine's language setting and the core's options."
     },
     {
       "name": "state-duckstation",
@@ -394,6 +429,34 @@
       "note": "A screenshot on its own, linked to its game and the emulator that took it. PPSSPP writes JPEG, and it stays JPEG: encoding it again could not get back what the first encode dropped."
     },
     {
+      "name": "state-excerpts",
+      "expect": "valid",
+      "file": "valid/state-excerpts.cbor",
+      "sha256": "9dbc22ab08bb98f3f1b46df69f5bf15068284f560cc57a3a92f2fb986a8376ff",
+      "note": "Two HDMA tables in HiROM bank $C3, at offsets $034A10 and $034C00. Each is a run of its own, since the bytes between them are not carried."
+    },
+    {
+      "name": "state-excerpts-mirrored",
+      "expect": "valid",
+      "file": "valid/state-excerpts-mirrored.cbor",
+      "sha256": "9a464d4a7635be0141af5fa66b83fd1761ef538b3bc6853401233ea0d2fd664d",
+      "note": "One run of a LoROM game read at two mirrors, $00:8000 and $80:8000. They are one part of the ROM at two addresses, so they stay apart."
+    },
+    {
+      "name": "state-excerpt-without-an-address",
+      "expect": "valid",
+      "file": "valid/state-excerpt-without-an-address.cbor",
+      "sha256": "340e4455439f8e940da75389b4af7cdf8ac8489dcba221dd186557c0174c1a75",
+      "note": "A run by offset alone, where the address would not say which byte it is."
+    },
+    {
+      "name": "state-excerpt-past-the-end",
+      "expect": "valid",
+      "file": "valid/state-excerpt-past-the-end.cbor",
+      "sha256": "a1765cfe6c28b7ad2d26fd303459640a3a0fe00d3017a7a27e9f4251f9fa38e9",
+      "note": "The ROM ended inside both runs: 16 of 64 bytes, then none of 32."
+    },
+    {
       "name": "screenshot-with-aspect",
       "expect": "valid",
       "file": "valid/screenshot-with-aspect.cbor",
@@ -404,14 +467,105 @@
       "name": "collection-of-one-game",
       "expect": "valid",
       "file": "valid/collection-of-one-game.cbor",
-      "sha256": "38ebc47f679b6c970b32396e03d54bc58f75027719652a4ad5a5d542197b0abc",
+      "sha256": "ebc306417bb5bcd8d0d7a96111cd77f51292a89b6072bde6a9af79b7f486d0e6",
       "note": "One game's in-game save beside a state and a screenshot of it. Each stays a bundle of its own, so the in-game save's content hash does not move every time a state is taken, and a collection is what puts them in one file."
+    },
+    {
+      "name": "archived-card",
+      "expect": "valid",
+      "file": "valid/archived-card.cbor",
+      "sha256": "3daf90ac16d4b61fd6581918d8b64f8a4a398f5133f1a9b0fa7ab20ed2235ea3",
+      "note": "The memory card on the Archives page. A museum read it twice and got the same bytes both times, and photographed it front and back: the photos are attachments, which the item's `images` names front first, and the card's parts are its saves alone. The donor played over a span known only roughly, so `played` is EDTF text, and the capture was timed to the second, so `captured_at` is tag 1. The map describes the card alone, its `unaltered` included."
+    },
+    {
+      "name": "archived-cartridge",
+      "expect": "valid",
+      "file": "valid/archived-cartridge.cbor",
+      "sha256": "1e91570df2edf13013de8aae8add91599414bf605c0edad5bebdb0ffdb762485",
+      "note": "A cartridge read on its own, described as the item it is. Its battery is the one it was made with, and three people are credited: who played it, who owned it after, and who read it, each in the order to credit them."
+    },
+    {
+      "name": "archived-edited-save",
+      "expect": "valid",
+      "file": "valid/archived-edited-save.cbor",
+      "sha256": "0606d2ae67e6ee2a2906a267371f69830e4634fb7a925271ea8e7d42804cc925",
+      "note": "A save the archive edited to take the player's name out before sharing it. The file it came out of held the save as found, which the edit changed, so the file is not the part: it gives its length and hash value instead. FAT kept the file's time with no zone, so the reading comes alone. The edit is credited, and the save as found is named by its content hash."
+    },
+    {
+      "name": "archived-file-left-behind",
+      "expect": "valid",
+      "file": "valid/archived-file-left-behind.cbor",
+      "sha256": "92801c848869e4be9b5f84f6ab4e3c2d5ba2128da42399c6dbc01a74b7bd350a",
+      "note": "A file left behind. gpSP pads every GBA save to 128 KiB, so the file is not the payload, and the archive keeps its length and hash values instead of its bytes. NTFS kept the file's time in UTC, so the reading comes with the offset 0. The capture is dated to a month."
+    },
+    {
+      "name": "archived-collection",
+      "expect": "valid",
+      "file": "valid/archived-collection.cbor",
+      "sha256": "f184edcb64a3dad16d7357ae312173a3d31d6362368d7d415a6dda16b4f8c07b",
+      "note": "A collection described as one donation: its catalog entry, its donor, the terms it was given on and when it may first be made public, and the earlier descriptions of it this one replaces. Its entry repeats the restriction, so it is still held back once sliced out, and otherwise describes itself."
+    },
+    {
+      "name": "archived-file-kept",
+      "expect": "valid",
+      "file": "valid/archived-file-kept.cbor",
+      "sha256": "47641b034bafc1b620f2a80e29de0575b0bfc1a1b4ad3f95d22c7f864963df11",
+      "note": "The file a donor sent held more than the save: an emulator appended its own footer. The archive keeps the file whole as an attachment, which the file's entry names, and the save part holds the cartridge's bytes alone."
+    },
+    {
+      "name": "archived-device",
+      "expect": "valid",
+      "file": "valid/archived-device.cbor",
+      "sha256": "6ca83d749a1d98b26a4d4f2762057f1f2ec7cd8e5b0fb22f77619af5a687ed1f",
+      "note": "A device photographed as the console it is. A device's parts are its components and nothing else, so the photo is an attachment in its archive."
+    },
+    {
+      "name": "archive-date-unspecified",
+      "expect": "valid",
+      "file": "valid/archive-date-unspecified.cbor",
+      "sha256": "aa9437e3fceec331516a8120ef4d90be2ae8eb98cd3d795d107844f7008f8e70",
+      "note": "Dates in the other EDTF forms: a decade with its year unknown, a month nobody recorded, and spans with an open end and with an unknown start."
+    },
+    {
+      "name": "archive-date-unspecified-day",
+      "expect": "valid",
+      "file": "valid/archive-date-unspecified-day.cbor",
+      "sha256": "abf90a95df1df8f2c1b5c9cac5a26cfadc4f773de302eb2c37ec74846ce39728",
+      "note": "Dates in the other EDTF forms: a decade with its year unknown, a month nobody recorded, and spans with an open end and with an unknown start."
+    },
+    {
+      "name": "archive-date-open-end",
+      "expect": "valid",
+      "file": "valid/archive-date-open-end.cbor",
+      "sha256": "e812dfee12500a2b034e2257daf205bd4a355f2f1c7866286aee9ebfaf04dbae",
+      "note": "Dates in the other EDTF forms: a decade with its year unknown, a month nobody recorded, and spans with an open end and with an unknown start."
+    },
+    {
+      "name": "archive-date-unknown-start",
+      "expect": "valid",
+      "file": "valid/archive-date-unknown-start.cbor",
+      "sha256": "f12bcf32107389ec770d437e7cfe8231267439f560fd9f5c9fa8ae4249e1ff30",
+      "note": "Dates in the other EDTF forms: a decade with its year unknown, a month nobody recorded, and spans with an open end and with an unknown start."
+    },
+    {
+      "name": "archive-restriction-later-inside",
+      "expect": "valid",
+      "file": "valid/archive-restriction-later-inside.cbor",
+      "sha256": "2f8e7f1b4ae2f7b41fe0df5c2c25e8ea963cf4932716aa80c0e76a92aeb290d2",
+      "note": "A bundle inside a restricted one may be held back longer than its holder."
+    },
+    {
+      "name": "archive-alteration-at-each-level",
+      "expect": "valid",
+      "file": "valid/archive-alteration-at-each-level.cbor",
+      "sha256": "52f0f133627dfa712aa83544dcd76ecab6ae919f060709eafc12f5b6a54e51c2",
+      "note": "Each `alteration` answers for its own level. Something changed this card, one save on it is still what the game wrote, and a tool made the other. None of the three contradicts another."
     },
     {
       "name": "part-unknown-integer-key",
       "expect": "round-trip",
       "file": "round-trip/part-unknown-integer-key.cbor",
-      "sha256": "4adcab53475d62da5a6bb59f86fb96a69f4584e8b188b948f54f8c16722d35ae",
+      "sha256": "22e4df09106a25dd660917932960e755714af9381b7e6cd8e5f96866aa81eff9",
       "note": "An integer key nobody has assigned yet, on a part and on the header."
     },
     {
@@ -432,7 +586,7 @@
       "name": "card-format-unknown",
       "expect": "round-trip",
       "file": "round-trip/card-format-unknown.cbor",
-      "sha256": "a16f0abaa80c424a9b776044967a90dad5315d20fd82b4fecfa7bfc6b0c3b98b",
+      "sha256": "0fb28a2f91208c2be519ae0ebc2110903510d1b734802a890087dd94788a9780",
       "note": "A card format this version does not list. A consumer keeps the card and declines to write it, since it cannot rebuild what it cannot read."
     },
     {
@@ -464,6 +618,76 @@
       "note": "A new name in each of the other lists the spec owns. A kind the decoder does not know is handled as `aux`; the rest are labels it carries."
     },
     {
+      "name": "archive-alteration-unknown",
+      "expect": "round-trip",
+      "file": "round-trip/archive-alteration-unknown.cbor",
+      "sha256": "3266f9e41d8310156a8f6a9623f3f3e731d65137806ea48095b19da33a94f6de",
+      "note": "A new name in each of the archive map's lists, and a key a later version assigns inside the map. Each is a label a decoder carries."
+    },
+    {
+      "name": "archive-battery-unknown",
+      "expect": "round-trip",
+      "file": "round-trip/archive-battery-unknown.cbor",
+      "sha256": "ed3e6e63e7e89dc8774df79708d056c6c650e91991cc222b379a4c2400bad60d",
+      "note": "A new name in each of the archive map's lists, and a key a later version assigns inside the map. Each is a label a decoder carries."
+    },
+    {
+      "name": "archive-credit-role-unknown",
+      "expect": "round-trip",
+      "file": "round-trip/archive-credit-role-unknown.cbor",
+      "sha256": "1c8de6600a2cd527c4acbbe3e0646162883a13444b6727f9c38dc5a42e5e5c7e",
+      "note": "A new name in each of the archive map's lists, and a key a later version assigns inside the map. Each is a label a decoder carries."
+    },
+    {
+      "name": "archive-relation-unknown",
+      "expect": "round-trip",
+      "file": "round-trip/archive-relation-unknown.cbor",
+      "sha256": "a60a61bc9be6a56507db5cb30cdbe86663e097a48b94554614bc24796fac836a",
+      "note": "A new name in each of the archive map's lists, and a key a later version assigns inside the map. Each is a label a decoder carries."
+    },
+    {
+      "name": "archive-unknown-integer-key",
+      "expect": "round-trip",
+      "file": "round-trip/archive-unknown-integer-key.cbor",
+      "sha256": "55050c27ed2422dd488caeb1c6b8d44e81c4fd7c383384b52259c90ab123ccfa",
+      "note": "A new name in each of the archive map's lists, and a key a later version assigns inside the map. Each is a label a decoder carries."
+    },
+    {
+      "name": "top-level-element-unknown",
+      "expect": "round-trip",
+      "file": "round-trip/top-level-element-unknown.cbor",
+      "sha256": "7c116af622cf470c65f47530bfd16391a704c7578d9f46dca198987e6e1b493e",
+      "note": "An element a later version adds to the top-level array, after an archive. A decoder carries it and writes it back."
+    },
+    {
+      "name": "top-level-element-after-no-archive",
+      "expect": "round-trip",
+      "file": "round-trip/top-level-element-after-no-archive.cbor",
+      "sha256": "5e355e1f3a0969dbc200683f1643992655b446642d40fefe6ac19563b2c03f6f",
+      "note": "The same after no archive. Every element past the parts is optional, so one left out before a later one is `null`. A decoder carries it, and reads the bundle as one with no archive."
+    },
+    {
+      "name": "game-medium-key-kept-for-every-kind",
+      "expect": "round-trip",
+      "file": "round-trip/game-medium-key-kept-for-every-kind.cbor",
+      "sha256": "641ad962e098f28b04e0f6579e4e6a51c53bb8a4353615380f0b1520c2708cf2",
+      "note": "A medium's keys 3 to 7 are kept for ones every kind will share, so a later version is all that can assign one. The same goes for a new memory type, and a new key on a `save` entry."
+    },
+    {
+      "name": "game-medium-memory-type-unknown",
+      "expect": "round-trip",
+      "file": "round-trip/game-medium-memory-type-unknown.cbor",
+      "sha256": "1e04f36d83678294c610d09a5de39ea6a1a5452a92cd1536b9b81b2be6b245db",
+      "note": "A medium's keys 3 to 7 are kept for ones every kind will share, so a later version is all that can assign one. The same goes for a new memory type, and a new key on a `save` entry."
+    },
+    {
+      "name": "game-medium-memory-unknown-key",
+      "expect": "round-trip",
+      "file": "round-trip/game-medium-memory-unknown-key.cbor",
+      "sha256": "4589d8fbd180f5de9980cc614821bae0bf059be76fb106123af857ccf8aca9c6",
+      "note": "A medium's keys 3 to 7 are kept for ones every kind will share, so a later version is all that can assign one. The same goes for a new memory type, and a new key on a `save` entry."
+    },
+    {
       "name": "header-without-shape",
       "expect": "invalid",
       "rejected_by": "schema",
@@ -484,7 +708,7 @@
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/card-without-card-map.cbor",
-      "sha256": "c0e156991d561ac487a29f1d2fb8655e87ff78ef44454ed802515d103749b461",
+      "sha256": "271032d93c469b8c76ffbf34714102aa2ac8fcef4dc37165b2780132825b84e2",
       "note": "Each shape admits a different header. A card is a card because it carries the `card` map, a save never carries one, and a collection has nothing of its own to say."
     },
     {
@@ -548,7 +772,7 @@
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/card-without-capacity.cbor",
-      "sha256": "0f4431dd350ee34d06fc830b076f6d53114bb842d8cd2ca678f40f1d1fc2da09",
+      "sha256": "da93fedc3cd99a8e6c1031bc9f0c5fdd392ab191785ffd61c357de11866d6e83",
       "note": "`card` needs both format and capacity; neither is optional."
     },
     {
@@ -580,7 +804,7 @@
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/path-spelled-empty.cbor",
-      "sha256": "76772f6a5c641d1d8f9c6230f2892a1d717206f9f1e9079f0d9f69a78bd3ea6d",
+      "sha256": "4c61552e226de3f7505a9678250b00ffd5f1e7e7d8d4a8038d4d28eed9e3fc47",
       "note": "A default written out, which would give one part several encodings. Each of the three is written by leaving its key out."
     },
     {
@@ -672,19 +896,107 @@
       "note": "A slug is lowercase, separates its runs with `-` and holds no `_`, in every field that takes one. A value written any other way is malformed rather than a later version's: round-tripping applies to names this decoder has not heard of, not to names that could not have been assigned."
     },
     {
+      "name": "game-medium-without-a-kind",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/game-medium-without-a-kind.cbor",
+      "sha256": "eac777d9fb24b27e597354c05ae12243c2beca3b25ed8c35a588a959e42ec6ca",
+      "note": "A medium names its kind, which is a slug, and is a map at all."
+    },
+    {
+      "name": "game-medium-kind-not-a-slug",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/game-medium-kind-not-a-slug.cbor",
+      "sha256": "33abccf1b2e995e527929b5ba5dc7a375af712c242a3cc6428f2ef8f58c08afe",
+      "note": "A medium names its kind, which is a slug, and is a map at all."
+    },
+    {
+      "name": "game-medium-as-text",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/game-medium-as-text.cbor",
+      "sha256": "cdf602e627581771ea8e3b2871d3246f77af145c3c02894fc33e4d8d5e662a75",
+      "note": "A medium names its kind, which is a slug, and is a map at all."
+    },
+    {
+      "name": "game-medium-save-as-a-map",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/game-medium-save-as-a-map.cbor",
+      "sha256": "519cc551ef2f515551c60ea63fdcd223918fac4296017e17a66e91c642e4a744",
+      "note": "`save` is a list of chips, each a type and a size in bytes."
+    },
+    {
+      "name": "game-medium-memory-without-a-size",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/game-medium-memory-without-a-size.cbor",
+      "sha256": "3c4e87c433d29b4e72fd3bdce244e56b1b3ce4789f4768189163d080eff1dd67",
+      "note": "`save` is a list of chips, each a type and a size in bytes."
+    },
+    {
+      "name": "game-medium-memory-of-nothing",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/game-medium-memory-of-nothing.cbor",
+      "sha256": "886ea3e103c45027f8d41ecc32eb8e0fcf67e2f020f8a9d9bdfdeb5f0d62bbfd",
+      "note": "`save` is a list of chips, each a type and a size in bytes."
+    },
+    {
+      "name": "game-medium-memory-size-as-a-code",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/game-medium-memory-size-as-a-code.cbor",
+      "sha256": "bfb65df72bdb0f75c5bb72ab275e7c1cc6c1fcca2c77f408e578d8e113fa1de8",
+      "note": "`save` is a list of chips, each a type and a size in bytes."
+    },
+    {
+      "name": "game-medium-memory-width-of-twelve",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/game-medium-memory-width-of-twelve.cbor",
+      "sha256": "2f8986c68a57a3919250123b94685a43428a41bafc40f0d93ea4e4caf3f4b668",
+      "note": "`save` is a list of chips, each a type and a size in bytes."
+    },
+    {
+      "name": "game-medium-memory-part-empty",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/game-medium-memory-part-empty.cbor",
+      "sha256": "457f97c80112209665c8513a4f751a3716d93f67259a7722aa5f615ccd57edd8",
+      "note": "`save` is a list of chips, each a type and a size in bytes."
+    },
+    {
+      "name": "game-medium-clock-not-a-slug",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/game-medium-clock-not-a-slug.cbor",
+      "sha256": "4d097fc9e31f475fcb55f6a1fca20d9ea0427ad3386404122064f45decb89855",
+      "note": "A clock is named as the x.1sav.rtc family names its chip key."
+    },
+    {
+      "name": "game-medium-clock-as-a-reading",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/game-medium-clock-as-a-reading.cbor",
+      "sha256": "4e7977ffa32beb4d373abd4cae8423f20f8ecdd745c0edcabe979464d356bc70",
+      "note": "A clock is named as the x.1sav.rtc family names its chip key."
+    },
+    {
       "name": "card-format-with-underscore",
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/card-format-with-underscore.cbor",
-      "sha256": "c7077b319d5100a574466a10344250757279b785f60930637726874c4012a2b8",
-      "note": "A slug is lowercase, separates its runs with `-` and holds no `_`, in every field that takes one. A value written any other way is malformed rather than a later version's: round-tripping applies to names this decoder has not heard of, not to names that could not have been assigned."
+      "sha256": "0334add04cf3b45925bba4e8a94ebc283c5a19d5474ecc5ce64afc30a29c65ec",
+      "note": "A clock is named as the x.1sav.rtc family names its chip key."
     },
     {
       "name": "card-format-reverse-dns",
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/card-format-reverse-dns.cbor",
-      "sha256": "f520d4b2ad6edc1289b7dbec10045627a7aafb69c96dbacd42fa3ea4d4d485aa",
+      "sha256": "cc774d8b679ec12f783de8b2d24a66f2052715c888c4760e46dd8850d532e232",
       "note": "A card format is spec-owned, and a producer may not mint one. An unknown format leaves a consumer unable to write the card back at all, so a reverse-DNS name here is malformed rather than a private extension."
     },
     {
@@ -752,52 +1064,60 @@
       "note": "A dotted name is a producer's own and therefore has to be a well-formed reverse-DNS name, which forbids `_` in a label. Failing both arms is the point: this is neither a spec slug nor a name anybody could hold."
     },
     {
-      "name": "path-too-long",
+      "name": "path-segment-too-long",
       "expect": "invalid",
       "rejected_by": "schema",
-      "file": "invalid/path-too-long.cbor",
-      "sha256": "b70c28708c7299f8cf8ef89ebb2889b02fd9b3351d22a71c416742125b7293f9",
-      "note": "`path` is capped so a consumer can size the head region. 512 is the limit, in bytes rather than characters, since that is what a decoder can check."
+      "file": "invalid/path-segment-too-long.cbor",
+      "sha256": "e00409f0ea18194b37a2de3948534eb3225317c7fd6bb4eb57a4155e425a1c36",
+      "note": "A segment is capped at 255 bytes, the most a filesystem keeps in one name, in bytes rather than characters, since that is what a decoder can check."
     },
     {
-      "name": "path-leading-slash",
+      "name": "path-as-text",
       "expect": "invalid",
       "rejected_by": "schema",
-      "file": "invalid/path-leading-slash.cbor",
-      "sha256": "ab8df0f7f0b6d9830d03572bbf88ffb43b7a109db455f40057c3281d8a1769b5",
-      "note": "A path is relative, `/` separates its segments, and no segment is empty, `.` or `..`. Each of these is a second spelling of an address, or one that climbs out of the container it names."
-    },
-    {
-      "name": "path-trailing-slash",
-      "expect": "invalid",
-      "rejected_by": "schema",
-      "file": "invalid/path-trailing-slash.cbor",
-      "sha256": "0b7ae1d716c69a832ff17121c50c81831a3259a2a933762a38d55f2c94a028f2",
-      "note": "A path is relative, `/` separates its segments, and no segment is empty, `.` or `..`. Each of these is a second spelling of an address, or one that climbs out of the container it names."
+      "file": "invalid/path-as-text.cbor",
+      "sha256": "78110841c2bd5f229e17cac81d4253f87ec35b560faff81953a7fbd56b61efc5",
+      "note": "A path is a list of segments, and no segment is empty, `.` or `..`, or holds `/` or `\\`. Each of these is a second spelling of an address, or one that climbs out of the folder a consumer writes it to."
     },
     {
       "name": "path-empty-segment",
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/path-empty-segment.cbor",
-      "sha256": "ff050a285043930b3cba6e04447c4ad16a2a47336e481ae58dbbdfddcfc9b6ab",
-      "note": "A path is relative, `/` separates its segments, and no segment is empty, `.` or `..`. Each of these is a second spelling of an address, or one that climbs out of the container it names."
+      "sha256": "969cd1cb37c67d5356a67ca9fccb37637871a02049f66bd7b5709b3c168876f0",
+      "note": "A path is a list of segments, and no segment is empty, `.` or `..`, or holds `/` or `\\`. Each of these is a second spelling of an address, or one that climbs out of the folder a consumer writes it to."
     },
     {
       "name": "path-dot-segment",
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/path-dot-segment.cbor",
-      "sha256": "938d5877ae3fcafa1a0dc81ef077c2b85733e47fc4a744e74ef063040e3da683",
-      "note": "A path is relative, `/` separates its segments, and no segment is empty, `.` or `..`. Each of these is a second spelling of an address, or one that climbs out of the container it names."
+      "sha256": "c9b18cf789a5c74e2fab29a599445d58bd7dfc759a7ba58f9cc4b86a5010db3a",
+      "note": "A path is a list of segments, and no segment is empty, `.` or `..`, or holds `/` or `\\`. Each of these is a second spelling of an address, or one that climbs out of the folder a consumer writes it to."
     },
     {
       "name": "path-dot-dot-segment",
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/path-dot-dot-segment.cbor",
-      "sha256": "af7800f2aa0a500c30a3c4901e7b9b72d73678f376aa13e5d8a27e3ba60eb7c9",
-      "note": "A path is relative, `/` separates its segments, and no segment is empty, `.` or `..`. Each of these is a second spelling of an address, or one that climbs out of the container it names."
+      "sha256": "1f4c2c6782d7599a427747de78061c076e653ae27c3a4e546855e109a155f779",
+      "note": "A path is a list of segments, and no segment is empty, `.` or `..`, or holds `/` or `\\`. Each of these is a second spelling of an address, or one that climbs out of the folder a consumer writes it to."
+    },
+    {
+      "name": "path-segment-with-a-slash",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/path-segment-with-a-slash.cbor",
+      "sha256": "70fe7da77908ce36f1682cc0a2abd7ff709fd25f4669d961dbdc72772375d660",
+      "note": "A path is a list of segments, and no segment is empty, `.` or `..`, or holds `/` or `\\`. Each of these is a second spelling of an address, or one that climbs out of the folder a consumer writes it to."
+    },
+    {
+      "name": "path-segment-with-a-backslash",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/path-segment-with-a-backslash.cbor",
+      "sha256": "418355b5122b3cde1d4b2e31cc7d9be199fcb594afa33e87385d423e14639fcb",
+      "note": "A path is a list of segments, and no segment is empty, `.` or `..`, or holds `/` or `\\`. Each of these is a second spelling of an address, or one that climbs out of the folder a consumer writes it to."
     },
     {
       "name": "resolver-name-not-reverse-dns",
@@ -880,6 +1200,46 @@
       "note": "A state part and a screenshot part sit only in the shapes that hold them, so a consumer restoring an in-game save never meets either."
     },
     {
+      "name": "excerpt-in-a-save",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/excerpt-in-a-save.cbor",
+      "sha256": "829a4cee63d66d71b6cdd07e8db5dd6c3944a31a8320ec513cceb0b2494cd429",
+      "note": "An excerpt sits only in a state, names no game or media type, and has an offset."
+    },
+    {
+      "name": "excerpt-without-an-offset",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/excerpt-without-an-offset.cbor",
+      "sha256": "b9f44bbd4793d559d3d0b33a4bc0eb405726b2971c79a75beee00c426c943c4a",
+      "note": "An excerpt sits only in a state, names no game or media type, and has an offset."
+    },
+    {
+      "name": "excerpt-offset-negative",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/excerpt-offset-negative.cbor",
+      "sha256": "0b31648f21ac65285db95cd0d5a88917848b35eb61a04c4984eb103c22ab7fc8",
+      "note": "An excerpt sits only in a state, names no game or media type, and has an offset."
+    },
+    {
+      "name": "excerpt-with-a-game",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/excerpt-with-a-game.cbor",
+      "sha256": "1b2a086b1ba428255b3ab9f814195f0c80df6d202f4978d8748681ac022aa8b8",
+      "note": "An excerpt sits only in a state, names no game or media type, and has an offset."
+    },
+    {
+      "name": "excerpt-with-a-content-type",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/excerpt-with-a-content-type.cbor",
+      "sha256": "c1df38a67d8cfa917a46186052f784e210c986c01d2dba9383222c480ba26739",
+      "note": "An excerpt sits only in a state, names no game or media type, and has an offset."
+    },
+    {
       "name": "state-part-with-content-type",
       "expect": "invalid",
       "rejected_by": "schema",
@@ -948,7 +1308,7 @@
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/system-part-in-a-save.cbor",
-      "sha256": "48976a5aefef45096fe106c442b1a57f19d116d4ccd06ad3f3421aca2f501e75",
+      "sha256": "0f96c64e93511a9ecdeb3d83ed253b6101f6ea1e7af778cc1876d42df933e825",
       "note": "A `system` part is an entry on a card that belongs to no game, so it sits on a card and nowhere else, says where on the card it goes, and names no game."
     },
     {
@@ -964,7 +1324,7 @@
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/system-part-naming-a-game.cbor",
-      "sha256": "339281da612ba569b69dd0207601f3a4f6ff1145f31392dc484bb27e7e960749",
+      "sha256": "938fd4124eb0534fc4e181811f18c7bb5c006a0eae673516a0591aa922f7db04",
       "note": "A `system` part is an entry on a card that belongs to no game, so it sits on a card and nowhere else, says where on the card it goes, and names no game."
     },
     {
@@ -1100,7 +1460,7 @@
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/empty-firmware.cbor",
-      "sha256": "3604088c4b23ac337658e9da704243fc1bd8ede962011cb792a27a499660c2a1",
+      "sha256": "4032d27b171c8d4a01f1fc005518ab9b6fd37f78cfb41a3d670b38aaf8af8157",
       "note": "Empty maps, which absence already encodes."
     },
     {
@@ -1172,7 +1532,7 @@
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/save-holding-a-bundle-part.cbor",
-      "sha256": "23cc240aaf344679afd125c0ea001ab64a0a74416b6c8dce2f29ec8ca74ab3cd",
+      "sha256": "58cac3f0dde1444a984d0863a11ebc8b6e7133c9ac13d13047c7bc56cdf08c76",
       "note": "A save holds no nested bundle: a component that is a card of its own makes the bundle a device. A state holds none either: a state and an in-game save in one file is a collection of two bundles."
     },
     {
@@ -1204,7 +1564,7 @@
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/bundle-part-with-content-type.cbor",
-      "sha256": "e873b020f7809fafa65758c32a1620404939f4c81254b2eed4accb78b898b1f6",
+      "sha256": "223146ac285de238a76eef2f821573e73c9c81dc5aa3427b0bda5a940d3da338",
       "note": "A `bundle` part's media type is this format's by construction, so it names none. It names no binding either: that belongs on the part inside holding the bound bytes."
     },
     {
@@ -1212,7 +1572,7 @@
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/bundle-part-with-binding.cbor",
-      "sha256": "0c7efd10d4c32440739cb57b8e6bebc7a305eadc59ae61a66ef7dcefa46292bb",
+      "sha256": "1959a2f73e8d31a84ee2e29c8b99415d0a785eb53ae39dcc9572ff838e4de9a3",
       "note": "A `bundle` part's media type is this format's by construction, so it names none. It names no binding either: that belongs on the part inside holding the bound bytes."
     },
     {
@@ -1246,6 +1606,310 @@
       "file": "invalid/bound-to-naming-another-target.cbor",
       "sha256": "db0bc16150d26cf87c753b67f212b80e94c93e00803f52eb73f8a5131ea54f8d",
       "note": "`bound_to` comes only with `binding`, and holds only the identifiers its value names: a console's for `device`, never an account's."
+    },
+    {
+      "name": "archive-null-at-the-end",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-null-at-the-end.cbor",
+      "sha256": "1321dbc8b00a2a6aabaf682794d18908dbc1c4e06f4fcf9ccca1016be7286c02",
+      "note": "An element left out at the end of the top-level array is not written. A `null` there would be a second way to say a bundle has no archive, or no element past it. A decoder rejects the second even though it carries an element it does not know: no array ends in `null`."
+    },
+    {
+      "name": "archive-then-null",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-then-null.cbor",
+      "sha256": "5053eb6ae8903528149662b057b9be6c69e96f95141eedc01e09431831ac436b",
+      "note": "An element left out at the end of the top-level array is not written. A `null` there would be a second way to say a bundle has no archive, or no element past it. A decoder rejects the second even though it carries an element it does not know: no array ends in `null`."
+    },
+    {
+      "name": "archive-empty",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-empty.cbor",
+      "sha256": "e29536719a65630efa63d68a31d2d65ce618db202c22356c61340740eaa98dac",
+      "note": "Every key of an archive map is optional, so an empty one says nothing and is left out. So is an empty item, rights map or list, and an empty term."
+    },
+    {
+      "name": "archive-item-empty",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-item-empty.cbor",
+      "sha256": "f8ff85d2681c892d81d4fe48b61c873115575c33ad9a0c772169c72dea1b310f",
+      "note": "Every key of an archive map is optional, so an empty one says nothing and is left out. So is an empty item, rights map or list, and an empty term."
+    },
+    {
+      "name": "archive-rights-empty",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-rights-empty.cbor",
+      "sha256": "ba1bfa74b9cf6fea52cbc5f1542af4281702117b68848ad81e9cf90f804e4dbd",
+      "note": "Every key of an archive map is optional, so an empty one says nothing and is left out. So is an empty item, rights map or list, and an empty term."
+    },
+    {
+      "name": "archive-images-empty",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-images-empty.cbor",
+      "sha256": "a2ef8b260095778fb114966859de92d48727a04a60bd49cc6a6ebd9b355dd1d8",
+      "note": "Every key of an archive map is optional, so an empty one says nothing and is left out. So is an empty item, rights map or list, and an empty term."
+    },
+    {
+      "name": "archive-files-empty",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-files-empty.cbor",
+      "sha256": "9440f276c0f75d210b7128458d3fe11f2e07217fee7dc0606daf0c3d092add1f",
+      "note": "Every key of an archive map is optional, so an empty one says nothing and is left out. So is an empty item, rights map or list, and an empty term."
+    },
+    {
+      "name": "archive-credits-empty-list",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-credits-empty-list.cbor",
+      "sha256": "d353f88360e7ccb5b680ee71640697622c4800ceaa608f670e9d779c3a4f537e",
+      "note": "Every key of an archive map is optional, so an empty one says nothing and is left out. So is an empty item, rights map or list, and an empty term."
+    },
+    {
+      "name": "archive-subject-empty",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-subject-empty.cbor",
+      "sha256": "fff0e250e9e4bb4aef128bead485ff1e4e13b495268de8658d841b165596622d",
+      "note": "Every key of an archive map is optional, so an empty one says nothing and is left out. So is an empty item, rights map or list, and an empty term."
+    },
+    {
+      "name": "archive-reads-zero",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-reads-zero.cbor",
+      "sha256": "7d4ee0b55ad6c94ee0c6ddb3ddbc2825f9421f392c43df2c3ceac5c492ce546b",
+      "note": "Zero reads is no capture at all."
+    },
+    {
+      "name": "archive-date-with-time",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-date-with-time.cbor",
+      "sha256": "368b2aff79f16bb0e3cfac49b00cb9b097b5fd24d33f31afd331bf87c78f613a",
+      "note": "A date is tag 1 over whole seconds, or EDTF text to the day or coarser. A time of day in text is a moment, which takes tag 1, and free-form text is no date at all."
+    },
+    {
+      "name": "archive-date-not-edtf",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-date-not-edtf.cbor",
+      "sha256": "669903c701ff140acdd0a9d2cca64319db2397d62b41554174b95f8b55f926d9",
+      "note": "A date is tag 1 over whole seconds, or EDTF text to the day or coarser. A time of day in text is a moment, which takes tag 1, and free-form text is no date at all."
+    },
+    {
+      "name": "archive-date-as-float",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-date-as-float.cbor",
+      "sha256": "88339cb0855afae6beb78c0e930f34aa4f7c95bf6b7cf4089380e2eee0f39e94",
+      "note": "A date is tag 1 over whole seconds, or EDTF text to the day or coarser. A time of day in text is a moment, which takes tag 1, and free-form text is no date at all."
+    },
+    {
+      "name": "archive-date-unknown-year-with-a-month",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-date-unknown-year-with-a-month.cbor",
+      "sha256": "38d984a3d4e093f592a897c734df65d4ae1f49e75e7bbad09a4fe619893528d6",
+      "note": "Level 1 of EDTF leaves digits unknown from the right only. A year with an `X` names no month, and an unknown month names no known day. Both are level 2, which a level-1 parser rejects."
+    },
+    {
+      "name": "archive-date-unknown-month-with-a-day",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-date-unknown-month-with-a-day.cbor",
+      "sha256": "03f49053b156cc5adf12ffe6abd4b6a9aa93175726332f295b140e55e69956e2",
+      "note": "Level 1 of EDTF leaves digits unknown from the right only. A year with an `X` names no month, and an unknown month names no known day. Both are level 2, which a level-1 parser rejects."
+    },
+    {
+      "name": "archive-restricted-until-as-text",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-restricted-until-as-text.cbor",
+      "sha256": "a766d69abfe4c54247575daae7fc122b685be93c659faabace53de4054ed6fe3",
+      "note": "Level 1 of EDTF leaves digits unknown from the right only. A year with an `X` names no month, and an unknown month names no known day. Both are level 2, which a level-1 parser rejects."
+    },
+    {
+      "name": "archive-file-with-part-and-size",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-file-with-part-and-size.cbor",
+      "sha256": "fd08dc677ac4ee564f8e2accaa914d9a51beeea836c4e49912164dec44a9391d",
+      "note": "A file carried whole names its part and nothing the payload gives. A file left behind gives its length. Each names itself with a path, and its zone is one real zones occupy."
+    },
+    {
+      "name": "archive-file-with-part-and-hashes",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-file-with-part-and-hashes.cbor",
+      "sha256": "0ff5746171f7f567bbfdfc29eeb160cae570bd80aafc9478b33563fe5ce9e7ae",
+      "note": "A file carried whole names its part and nothing the payload gives. A file left behind gives its length. Each names itself with a path, and its zone is one real zones occupy."
+    },
+    {
+      "name": "archive-file-without-part-or-size",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-file-without-part-or-size.cbor",
+      "sha256": "6cb61c5a1d01b49c22c54737ede3e85b56d2543449137b146b51c543f62af080",
+      "note": "A file carried whole names its part and nothing the payload gives. A file left behind gives its length. Each names itself with a path, and its zone is one real zones occupy."
+    },
+    {
+      "name": "archive-file-without-a-name",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-file-without-a-name.cbor",
+      "sha256": "650caabf59530666609870942094434bfff9464a398a664a91fbe9dd196f685f",
+      "note": "A file carried whole names its part and nothing the payload gives. A file left behind gives its length. Each names itself with a path, and its zone is one real zones occupy."
+    },
+    {
+      "name": "archive-file-name-as-text",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-file-name-as-text.cbor",
+      "sha256": "ced3611f0ba52182184dccff4d81532c21fce966f8efb49098bc26f37def4ca7",
+      "note": "A file carried whole names its part and nothing the payload gives. A file left behind gives its length. Each names itself with a path, and its zone is one real zones occupy."
+    },
+    {
+      "name": "archive-file-zone-out-of-range",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-file-zone-out-of-range.cbor",
+      "sha256": "23585843927f096b36927fe581de2ff0c781c7b07791859b753a2fc355d775a1",
+      "note": "A file carried whole names its part and nothing the payload gives. A file left behind gives its length. Each names itself with a path, and its zone is one real zones occupy."
+    },
+    {
+      "name": "archive-ids-not-reverse-dns",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-ids-not-reverse-dns.cbor",
+      "sha256": "73bcbd2a95c0d6620ebee06dd34352f22c1c10150da1d275f2653f90fbd2bf86",
+      "note": "A catalog, an authority file and a credit role are named the way the spec says: the first two in reverse-DNS, the role as a slug from its list. A person is credited under a name, and a rights statement is a URI."
+    },
+    {
+      "name": "archive-credit-role-reverse-dns",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-credit-role-reverse-dns.cbor",
+      "sha256": "6ac699e34935e73826daf66ca6af32ef2d4c564713526ce5e79bb23225782941",
+      "note": "A catalog, an authority file and a credit role are named the way the spec says: the first two in reverse-DNS, the role as a slug from its list. A person is credited under a name, and a rights statement is a URI."
+    },
+    {
+      "name": "archive-battery-reverse-dns",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-battery-reverse-dns.cbor",
+      "sha256": "bfb73dec570d2f490f97dca6b95622385cf4d704807e492658155e9aeac335d3",
+      "note": "A catalog, an authority file and a credit role are named the way the spec says: the first two in reverse-DNS, the role as a slug from its list. A person is credited under a name, and a rights statement is a URI."
+    },
+    {
+      "name": "archive-agent-without-name",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-agent-without-name.cbor",
+      "sha256": "8d12d4b5dc5ea53ae88fe47e357fb7695e452af3a7ee7e5293751106ecddcca2",
+      "note": "A catalog, an authority file and a credit role are named the way the spec says: the first two in reverse-DNS, the role as a slug from its list. A person is credited under a name, and a rights statement is a URI."
+    },
+    {
+      "name": "archive-statement-not-a-uri",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-statement-not-a-uri.cbor",
+      "sha256": "f794a7ab12dd8eb52d227649b20498196b941ce6cdace5c432c5ca4983c6e85e",
+      "note": "A catalog, an authority file and a credit role are named the way the spec says: the first two in reverse-DNS, the role as a slug from its list. A person is credited under a name, and a rights statement is a URI."
+    },
+    {
+      "name": "archive-attachments-empty",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-attachments-empty.cbor",
+      "sha256": "8aa13e3f978dd76d8a44c44a86e160d0e30d482e657fee378d013199252ce127",
+      "note": "An attachment names itself with a path, and says what its bytes are. A list of none is left out. An image is named by its attachment's name, never by a part's id."
+    },
+    {
+      "name": "archive-attachment-without-content-type",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-attachment-without-content-type.cbor",
+      "sha256": "d304b0adf3d65067ac14b98fd75ea70145f79b8955224a2ba59d8068d7d3079d",
+      "note": "An attachment names itself with a path, and says what its bytes are. A list of none is left out. An image is named by its attachment's name, never by a part's id."
+    },
+    {
+      "name": "archive-attachment-without-a-name",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-attachment-without-a-name.cbor",
+      "sha256": "9a54e418b71639c88ba84f8224e7ba15ef67e4f89ad85d8d3da5c6282b84eac2",
+      "note": "An attachment names itself with a path, and says what its bytes are. A list of none is left out. An image is named by its attachment's name, never by a part's id."
+    },
+    {
+      "name": "archive-attachment-name-as-text",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-attachment-name-as-text.cbor",
+      "sha256": "e45975bca9a13d0cbd20857439703000fe520de34f6eb4529ee29a574d8044fc",
+      "note": "An attachment names itself with a path, and says what its bytes are. A list of none is left out. An image is named by its attachment's name, never by a part's id."
+    },
+    {
+      "name": "archive-image-as-a-part-id",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-image-as-a-part-id.cbor",
+      "sha256": "9bb1516036d413e540e40d14a11f9d5ed7bf645151be866d14d72fd4a1ed6cd7",
+      "note": "An attachment names itself with a path, and says what its bytes are. A list of none is left out. An image is named by its attachment's name, never by a part's id."
+    },
+    {
+      "name": "archive-file-with-part-and-attachment",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-file-with-part-and-attachment.cbor",
+      "sha256": "11598e94dad19b79a0482f453f3700181cae3d68901a74d1d944a5e325785352",
+      "note": "A file kept whole names exactly one place its bytes are, and no hash those bytes already give."
+    },
+    {
+      "name": "archive-file-with-attachment-and-hashes",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-file-with-attachment-and-hashes.cbor",
+      "sha256": "c807276756cc3e463eef8df8fc2975fe8a6d84a06cff705dba2d6fcafa90e363",
+      "note": "A file kept whole names exactly one place its bytes are, and no hash those bytes already give."
+    },
+    {
+      "name": "filename-on-a-save-part",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/filename-on-a-save-part.cbor",
+      "sha256": "241bf975b6bab09d66745de38b438a2d931c2dc8289e5e1ce8e1b99963d12957",
+      "note": "A `filename` is a path, on an `aux` part or a kind a producer minted. A save part has the save's own address, and no name of its own."
+    },
+    {
+      "name": "filename-as-text",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/filename-as-text.cbor",
+      "sha256": "ce35102f1efe8674ecc82a85a94d0094980a0dc9515d44ba15ca9bfc00e17062",
+      "note": "A `filename` is a path, on an `aux` part or a kind a producer minted. A save part has the save's own address, and no name of its own."
+    },
+    {
+      "name": "filename-empty",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/filename-empty.cbor",
+      "sha256": "d51f349dff0699ef928c9c687713810994eaca8a9da8396694be3363ff1166d8",
+      "note": "A `filename` is a path, on an `aux` part or a kind a producer minted. A save part has the save's own address, and no name of its own."
+    },
+    {
+      "name": "archive-relation-not-sha256",
+      "expect": "invalid",
+      "rejected_by": "schema",
+      "file": "invalid/archive-relation-not-sha256.cbor",
+      "sha256": "da0612db778b74bddb77bed26a8495cfe9c235322f51b7136b707784f9c39b3c",
+      "note": "A relation names a bundle by its content hash, which is a SHA-256 under tag 18540 and nothing else."
     },
     {
       "name": "trailing-byte",
@@ -1380,7 +2044,7 @@
       "expect": "invalid",
       "rejected_by": "determinism",
       "file": "invalid/firmware-hashes-out-of-order.cbor",
-      "sha256": "962799bf0ba9ecbb84b9c01a5ac5d5e46a3902f89da8fb70d8ecceab4dfc0c2f",
+      "sha256": "334dfe71a4409a2c044e55b95c21fd1ee7d6d0673adc7fbdf922f59f887ec11a",
       "note": "The ordering rule holds for every list of hash values, a firmware file's in `taken_with` as much as `rom_hashes`."
     },
     {
@@ -1388,8 +2052,152 @@
       "expect": "invalid",
       "rejected_by": "determinism",
       "file": "invalid/nested-bundle-not-canonical.cbor",
-      "sha256": "c1f65fec2a1c95c1d007db587b68c76b1f7085b03d98a52632467eab611ba586",
+      "sha256": "089566c2ac345ad51ad0a056b44623849b34e3f3f8d5bc366416cba9e969f159",
       "note": "The encoding rules hold at every depth. This card's save sets its part's `id` in two bytes where one does, and the outer `sha256` is over those bytes, so only the encoding is wrong."
+    },
+    {
+      "name": "archive-subjects-out-of-order",
+      "expect": "invalid",
+      "rejected_by": "determinism",
+      "file": "invalid/archive-subjects-out-of-order.cbor",
+      "sha256": "810ac5ff9ad9d948c5e3b52608b9f2b30c97d268ad447b19be4b4829240d78eb",
+      "note": "An archive map's subjects, and each list of content hashes in its relations, run in ascending order with nothing repeated. Otherwise one set has as many encodings as it has orderings."
+    },
+    {
+      "name": "archive-subjects-repeated",
+      "expect": "invalid",
+      "rejected_by": "determinism",
+      "file": "invalid/archive-subjects-repeated.cbor",
+      "sha256": "9561918e86f5de9a89d5c131527b6c0371980b9ff686595df9fb546fd7977193",
+      "note": "An archive map's subjects, and each list of content hashes in its relations, run in ascending order with nothing repeated. Otherwise one set has as many encodings as it has orderings."
+    },
+    {
+      "name": "archive-relations-out-of-order",
+      "expect": "invalid",
+      "rejected_by": "determinism",
+      "file": "invalid/archive-relations-out-of-order.cbor",
+      "sha256": "df3883bbd40c41799b87fdf5198e227815413d4f0c2f4fbc31da125f4f934edb",
+      "note": "An archive map's subjects, and each list of content hashes in its relations, run in ascending order with nothing repeated. Otherwise one set has as many encodings as it has orderings."
+    },
+    {
+      "name": "archive-relations-repeated",
+      "expect": "invalid",
+      "rejected_by": "determinism",
+      "file": "invalid/archive-relations-repeated.cbor",
+      "sha256": "6cf459b27254b5e60073dcbce66b31cca5e767a4e360a93b8cec7f1d49edf805",
+      "note": "An archive map's subjects, and each list of content hashes in its relations, run in ascending order with nothing repeated. Otherwise one set has as many encodings as it has orderings."
+    },
+    {
+      "name": "firmware-out-of-order",
+      "expect": "invalid",
+      "rejected_by": "determinism",
+      "file": "invalid/firmware-out-of-order.cbor",
+      "sha256": "09595062356a298e6071b1d5bee0b5d22e9fcfbf46857912edd5242d7cedf084",
+      "note": "A list keyed by path runs in ascending order of path, segment by segment, with no path repeated: `firmware`, and an archive map's `files` and `attachments`. A path that runs out first sorts first."
+    },
+    {
+      "name": "firmware-path-repeated",
+      "expect": "invalid",
+      "rejected_by": "determinism",
+      "file": "invalid/firmware-path-repeated.cbor",
+      "sha256": "58f190a62b93eba75b37dbac42053ab60e5b3ae143aefce3a5722e6b6709ac68",
+      "note": "A list keyed by path runs in ascending order of path, segment by segment, with no path repeated: `firmware`, and an archive map's `files` and `attachments`. A path that runs out first sorts first."
+    },
+    {
+      "name": "archive-files-out-of-order",
+      "expect": "invalid",
+      "rejected_by": "determinism",
+      "file": "invalid/archive-files-out-of-order.cbor",
+      "sha256": "171103022a9b5d4e0f747865470211e4e2ce46e454f64df269fb080390f48eb8",
+      "note": "A list keyed by path runs in ascending order of path, segment by segment, with no path repeated: `firmware`, and an archive map's `files` and `attachments`. A path that runs out first sorts first."
+    },
+    {
+      "name": "archive-attachments-repeated",
+      "expect": "invalid",
+      "rejected_by": "determinism",
+      "file": "invalid/archive-attachments-repeated.cbor",
+      "sha256": "814538b8b70ecf1be12a30d7d84817853c4c7bbf2ff6979dfb056a5a29bc9d3b",
+      "note": "A list keyed by path runs in ascending order of path, segment by segment, with no path repeated: `firmware`, and an archive map's `files` and `attachments`. A path that runs out first sorts first."
+    },
+    {
+      "name": "excerpt-without-rom-hashes",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/excerpt-without-rom-hashes.cbor",
+      "sha256": "6aa33293d9ff6c831c8fe3b5891d3f154b7996ce6d1a05600ab54018ac56cf66",
+      "note": "An excerpt's ROM is the one the header's game hashes, so the hashes have to be there."
+    },
+    {
+      "name": "excerpt-over-16-kib",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/excerpt-over-16-kib.cbor",
+      "sha256": "f9fb21660599cffef5141de9b8296f00e4c470b2cccbf19abe0f7bda1863f884",
+      "note": "The limit is on a state's excerpts together, so one alone can break it, and so can 8192 and 8193 bytes, one byte over between them."
+    },
+    {
+      "name": "excerpts-over-16-kib-together",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/excerpts-over-16-kib-together.cbor",
+      "sha256": "76fb96ab2a6e9fb8fb0b1f8427d248301aff66a9e1a54bae37e98ea6be01c0f7",
+      "note": "The limit is on a state's excerpts together, so one alone can break it, and so can 8192 and 8193 bytes, one byte over between them."
+    },
+    {
+      "name": "excerpt-requested-not-longer",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/excerpt-requested-not-longer.cbor",
+      "sha256": "b7456eead077aabd99d4781d02372c4d6d364f3cde8f9b76907194520e1a1a98",
+      "note": "`requested` says the ROM ended first, so it is longer than what came back."
+    },
+    {
+      "name": "excerpt-requested-of-nothing",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/excerpt-requested-of-nothing.cbor",
+      "sha256": "1bd8bc6fc72251d4251305932b146a07b67245c00b054cf125ad1f3d942f4073",
+      "note": "`requested` says the ROM ended first, so it is longer than what came back."
+    },
+    {
+      "name": "excerpt-empty-without-requested",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/excerpt-empty-without-requested.cbor",
+      "sha256": "3f5e129534e90f95488ba40ca62d1b964bc578029f9a63527ce3d239d5c32c2d",
+      "note": "`requested` says the ROM ended first, so it is longer than what came back."
+    },
+    {
+      "name": "excerpts-out-of-order",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/excerpts-out-of-order.cbor",
+      "sha256": "fd40bcdab7110e253df7c9c65965a81dffc253f967d1940402b91bb97a835b66",
+      "note": "Excerpts sit in ascending order of offset, and a run that continues another is joined to it, so two producers write one set of parts."
+    },
+    {
+      "name": "excerpts-that-continue",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/excerpts-that-continue.cbor",
+      "sha256": "3bf870bc2bd8dc0d7bd4292fa5cfa4ffeec3b959650fe54a15c9bfd1bbc66768",
+      "note": "Excerpts sit in ascending order of offset, and a run that continues another is joined to it, so two producers write one set of parts."
+    },
+    {
+      "name": "excerpts-that-overlap",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/excerpts-that-overlap.cbor",
+      "sha256": "6c1725eba3b0f33ac91172edea888d8680732f1bd85eaa038c3ba796c65d99d7",
+      "note": "Excerpts sit in ascending order of offset, and a run that continues another is joined to it, so two producers write one set of parts."
+    },
+    {
+      "name": "excerpts-with-and-without-an-address",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/excerpts-with-and-without-an-address.cbor",
+      "sha256": "83e874bc072e097989f8969c08627bb19f94b33057370ae744577c6ac0fddc9b",
+      "note": "A state's excerpts all carry an address or none does, since a run with one and a run without could continue each other and not be joined."
     },
     {
       "name": "aspect-not-in-lowest-terms",
@@ -1404,7 +2212,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/bundle-part-payload-not-a-bundle.cbor",
-      "sha256": "24778a4be180968688629779032ed557fb9f602f0d5c849486dfb5004f87b6b5",
+      "sha256": "82f8d26824bd8430ebfa024f904ecdfeb313503381e8eb5ab94d29618c0607d0",
       "note": "A `bundle` part's payload has to decode as a bundle at all, and as a shape its holder may hold. This one is a plain save's bytes."
     },
     {
@@ -1420,7 +2228,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/card-holding-a-card.cbor",
-      "sha256": "8e858644ea89a3ff67e9146766f9894ac4121d360db51a45b16c01bc3b24960d",
+      "sha256": "c8a5f16f697552692c78aef15f6c22c64569c250211b46f3f703cccdf5bfcd67",
       "note": "A card holds saves and nothing nested beyond them, and a device holds cards and saves."
     },
     {
@@ -1444,7 +2252,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/nested-save-spelling-out-a-default.cbor",
-      "sha256": "c3e1eda27c87c4d2d9ae7ffb0419c14a6542d8753e428dcb5a3c4a179b0e8df0",
+      "sha256": "e8b2c9ad51596b523a72a9ce9ae046480f21fe8a709979ea6f34db53c42c19c4",
       "note": "One bad part makes the whole bundle malformed, however deep it sits. The card and its first save are fine; the second save writes out a default, so the card is malformed too, and a decoder keeps neither save."
     },
     {
@@ -1460,7 +2268,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/bundle-part-sha256-mismatch.cbor",
-      "sha256": "b9364f7acb4a56bddc5242ed40ff6315e1a47566aa9485cdb01b7732a786dea3",
+      "sha256": "a47360bf9003c0fea3315d193e3e44f611b6f0ba00e4720f65ae12f28fadaee7",
       "note": "The outer sha256 is the inner bundle's identity, which is what makes extracting a save a byte copy. Here it names bytes the payload is not."
     },
     {
@@ -1476,7 +2284,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/device-components-share-a-role.cbor",
-      "sha256": "b104a123b4eb6364fa5eada7b4949d7e27c7613f1596e1f41dcc89156ef286f9",
+      "sha256": "cbe505d53855f8d3eb1cf5ee3f76c842460dab9849201adb2ae6ff5bb43dae4f",
       "note": "A device's components never share a role, whatever else tells them apart. These two differ in `path`, which the ordinary addressing rule would allow."
     },
     {
@@ -1492,7 +2300,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/card-of-one-game-with-index-copies.cbor",
-      "sha256": "48f19401b0e701a2bec7bfdec4b696bb35fea758cde6c167b01296e74cab1ef6",
+      "sha256": "2066c26fcd2f44323e474876adcc8c11531d081b2e44078e7ea48977672d6a75",
       "note": "A part's `game` that equals the header's is a default spelled out, since a part with none takes the header's. On a card of one game, that makes an index copy on each save's part a second spelling of the same card."
     },
     {
@@ -1500,7 +2308,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/card-parts-disagree-on-role.cbor",
-      "sha256": "09a27aa5a73e72d9422b40cc50b2288c6ab64b4c3a9da0aff01c4dd44308459c",
+      "sha256": "bc30111f90fea46a40fbb5773f4efc33146d141bc358f2be3d473f6baea26ab8",
       "note": "Every part of one card names the same socket, or none does: a card sat in one slot when it was read."
     },
     {
@@ -1532,7 +2340,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/system-file-without-its-directory.cbor",
-      "sha256": "2f1b468a49999a3940217c3f05331473d6881852e9a904b5376652f8a0ac6ef9",
+      "sha256": "acde4acbd0d19adcc1e5d6804f3e9c5e742ff2612ef65254da5edac7d3e150fd",
       "note": "A `system` file sits in a directory that has a `system` part of its own, ahead of the file's, so a writer has made the directory before it reaches the file. Here the directory is missing, and then it comes too late."
     },
     {
@@ -1540,7 +2348,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/system-file-before-its-directory.cbor",
-      "sha256": "c605836283a7a1e57cdd540e70d4af1115781674bb11b976800ea018222875e5",
+      "sha256": "06990fd1a75337f1f1a8ea011fe32a50b00bdc5a7bf79415c35b7debee4f6c47",
       "note": "A `system` file sits in a directory that has a `system` part of its own, ahead of the file's, so a writer has made the directory before it reaches the file. Here the directory is missing, and then it comes too late."
     },
     {
@@ -1548,7 +2356,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/neogeo-path-uppercase.cbor",
-      "sha256": "1c1eb14bf5b05ee17c6b34ffc0319f199d2ede9af8be62b982a10b1763d70233",
+      "sha256": "8e301d9572d005f2748865e1ba4538a6d651e8daa7e4093270f170206eebb08e",
       "note": "A Neo Geo save's `path` is its NGH number in four lowercase hex digits, a dash, then its sub-number in one more. Sub-number 10 is `a` and NGH 201 is `0201`, so neither of these is how a producer spells them."
     },
     {
@@ -1556,7 +2364,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/neogeo-path-unpadded.cbor",
-      "sha256": "227666896fff1166df50cc13bedf4dd45ca7c046196592f6ec739c7008866adb",
+      "sha256": "a8296bfe57f12c33a1e6a0ba40f7263de03935cca2e674143b2b3e674f4c270f",
       "note": "A Neo Geo save's `path` is its NGH number in four lowercase hex digits, a dash, then its sub-number in one more. Sub-number 10 is `a` and NGH 201 is `0201`, so neither of these is how a producer spells them."
     },
     {
@@ -1564,7 +2372,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/dirent-wrong-length.cbor",
-      "sha256": "749f8e0022bf4d3875abd0568ca9536cce564ae04b56e0509cb4d32a6ba5a1e8",
+      "sha256": "cfb03efda494dad9ba073b10db6e8271198c42e93f2f193d235c20d42ae27682",
       "note": "A `dirent` is as long as its card's format makes it. A Neo Geo entry is four bytes, and this one stops at three. A PS1 entry is 128 bytes, and this one is 127."
     },
     {
@@ -1572,7 +2380,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/ps1-dirent-wrong-length.cbor",
-      "sha256": "a4ef9825136ab388320b347b1228a256e0c8f2ed80108a2bf9a45369eec61e55",
+      "sha256": "ea0da19eee8e3249ded9f74ccac54e6ce1e002609271b58378ae045522c9fec9",
       "note": "A `dirent` is as long as its card's format makes it. A Neo Geo entry is four bytes, and this one stops at three. A PS1 entry is 128 bytes, and this one is 127."
     },
     {
@@ -1580,7 +2388,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/neogeo-system-area-only-the-username.cbor",
-      "sha256": "2751204cc92a059d014808601886c470bb2d927269afd889ee1ecb4f68787c62",
+      "sha256": "a0fcf742275c0215a2e26a5b7b945b544e40aba11de10f30c2875adbbf3453b8",
       "note": "A Neo Geo card's `system_area` is its whole 64-byte header block, which carries the cardholder username and the card's region. The username alone is 16 bytes and leaves the region behind."
     },
     {
@@ -1588,7 +2396,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/n64-path-outside-the-table.cbor",
-      "sha256": "8ab3d3d72e48f67f7eb60d0db15c21976a99ab100b132cbf4a803e408b251980",
+      "sha256": "a2d37c3ea62c9f51b09eb8bc6abc94d78301b404f717f3131ed9f4485a0722f2",
       "note": "An N64 note's `path` is its name decoded through the pak's character table, which has no lowercase letters. So this spelling cannot have come from a note, and a producer leaves `path` out rather than invent one."
     },
     {
@@ -1596,7 +2404,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/n64-path-longer-than-a-note-name.cbor",
-      "sha256": "7fa39aa70a5ff5b59e8f9f80e7b573af7f5411d2088211ca40d40ed54e61adf1",
+      "sha256": "5caf2240742f11a83713d16a5a8645545bacad64b7f2bbeb6b366f9ae7ae4860",
       "note": "A note's name is 16 bytes, so its spelling runs to 16 characters at most before any extension. This one has 17 and no extension. Its extension is 4 bytes, so the next one has 5 after the dot."
     },
     {
@@ -1604,7 +2412,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/n64-path-extension-too-long.cbor",
-      "sha256": "2badbc046cf97d0185637c5c01c34c44f17fa2e796b2818a07b489e3815b25f6",
+      "sha256": "eb134595301c80e45624a5be369cb5f9c8544be3c35f6db92dcb4c8f7e7fa1f0",
       "note": "A note's name is 16 bytes, so its spelling runs to 16 characters at most before any extension. This one has 17 and no extension. Its extension is 4 bytes, so the next one has 5 after the dot."
     },
     {
@@ -1644,7 +2452,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/n64-device-cartridge-without-its-chip.cbor",
-      "sha256": "28702f90a33b7195f047cd4df4f4e4c5592aef270cd704bcd5d62db1ae938e2d",
+      "sha256": "efe423ba2fe231e365fbbe932cbe554caeead7ba421bba799db84bde36e5b339",
       "note": "The same inside a device and inside a state. The part has the role `cartridge` in a bundle naming `n64`, so it is marked as a cartridge's however deep it sits and whatever shape holds it."
     },
     {
@@ -1668,7 +2476,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/n64-chip-on-a-bundle-part.cbor",
-      "sha256": "4559d74997e54a8a5ccff17f9baba148d05d91c2cde71c1fa08ba1432c301658",
+      "sha256": "51aef70349078f4e7a2e073f772e4e2f60748317b1e2ab8ed0fc5dffe26addf1",
       "note": "The key goes on the part holding the chip's memory and nowhere else. A header, the `bundle` part wrapping a device's cartridge save, a note's own save, a `game` map and a Game Boy cartridge's part each hold something other than an N64 chip."
     },
     {
@@ -1676,7 +2484,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/n64-chip-on-a-note.cbor",
-      "sha256": "98dc9d5b15b6f02c47887c74b0a278ce5a8b138c5a94f6c94d1f7d667968590c",
+      "sha256": "a781c6cb98dd25ed6fd9cd77b8c1a98942bf942130b472afed8e8f8a44310683",
       "note": "The key goes on the part holding the chip's memory and nowhere else. A header, the `bundle` part wrapping a device's cartridge save, a note's own save, a `game` map and a Game Boy cartridge's part each hold something other than an N64 chip."
     },
     {
@@ -1700,7 +2508,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/n64-two-cartridge-parts.cbor",
-      "sha256": "f51ec2922c4ce641ce7b589b1949c8d98f133906cfae6bf4ddb43451b670dde9",
+      "sha256": "4f4af80716c7c1a3e4ff58686bc239f17193239d52c1870ca0b6d6aacb6fa5e5",
       "note": "A cartridge has one save chip, so a bundle naming `n64` holds one `cartridge` part at most. These two differ only in `path`."
     },
     {
@@ -1708,7 +2516,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/n64-note-as-a-save-part.cbor",
-      "sha256": "4ab64a5b1cb2cacc5640dd254ecec3ac7cf22e40daadd39374a3c4ad620969ec",
+      "sha256": "6c305ce0a337b04bfd159ca21aa171e86f61f185602b744ba6a382580b513c85",
       "note": "A Controller Pak is a card, and a note is a save on it. No part of a save names a card's slot, so a note beside the cartridge's part is a save flattened out of the card it belongs on."
     },
     {
@@ -1724,7 +2532,7 @@
       "expect": "invalid",
       "rejected_by": "structure",
       "file": "invalid/n64dd-disk-with-two-save-parts.cbor",
-      "sha256": "df778e08e95e0bd50090a7c9d4ae47abf65bd0df88c0f44d7134d0c87f3b8a6b",
+      "sha256": "1f9082d15b2f45956bc646da39fed6499ea75ee540fe2f9c29b0416c736ff251",
       "note": "A 64DD disk's save holds its RAM area in one `save` part with no role, which is how a decoder finds it. A role, or a second save part, leaves it unable to tell which bytes are the area."
     },
     {
@@ -1742,6 +2550,102 @@
       "file": "invalid/nds-card-wrong-size.cbor",
       "sha256": "56e2ad84a7a2b18ac0ed3a00b24c5133f6e6b222c4b2fffb8f06358bb44242bf",
       "note": "A DS card's save is as long as one of its chips. 8314 bytes is an 8 KiB EEPROM with DeSmuME's footer still on, which no card holds."
+    },
+    {
+      "name": "archive-image-naming-no-attachment",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/archive-image-naming-no-attachment.cbor",
+      "sha256": "cc578f4ebec9e7458cb46a767a5bd11c3515ab719152c9dedc43551cc7ab3181",
+      "note": "An item's `images` names attachments in its own archive map that hold an image, each once. Not an attachment that is not there, not a PDF, and not one photo twice."
+    },
+    {
+      "name": "archive-image-not-an-image",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/archive-image-not-an-image.cbor",
+      "sha256": "68cc03789108ad6b02f544ae57bce22ce3281098b5b2b1a554dd092e5f198597",
+      "note": "An item's `images` names attachments in its own archive map that hold an image, each once. Not an attachment that is not there, not a PDF, and not one photo twice."
+    },
+    {
+      "name": "archive-image-named-twice",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/archive-image-named-twice.cbor",
+      "sha256": "84b0123a122c3674d0527e3f15b24dc68eafd3706c9ca9d2927bfad1f09812c0",
+      "note": "An item's `images` names attachments in its own archive map that hold an image, each once. Not an attachment that is not there, not a PDF, and not one photo twice."
+    },
+    {
+      "name": "archive-file-naming-no-part",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/archive-file-naming-no-part.cbor",
+      "sha256": "a19045e67228ef85e90131913aa7e72a6fc3693210e63c0a4f424e7bffd1fd79",
+      "note": "A file kept whole names a part of its own bundle, or an attachment in its own archive map."
+    },
+    {
+      "name": "archive-file-naming-no-attachment",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/archive-file-naming-no-attachment.cbor",
+      "sha256": "c6057537b9f2f2c9b5fbea87c5639d28875ac0763d9731211ae36cc547eeb2cc",
+      "note": "A file kept whole names a part of its own bundle, or an attachment in its own archive map."
+    },
+    {
+      "name": "archive-date-impossible-day",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/archive-date-impossible-day.cbor",
+      "sha256": "71cd10a73c6fc8b86847ea77a722ac5d9da76b1cb2b8cf3be423b3c6bd37316e",
+      "note": "EDTF text names a day the calendar has, and a span runs forward between two dates. The schema checks the digits, and none of these."
+    },
+    {
+      "name": "archive-interval-ending-before-it-starts",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/archive-interval-ending-before-it-starts.cbor",
+      "sha256": "c9ae7cbeb69c42750e5859b688bef1a239decaa8fe3942f96ad5dfc334e9db59",
+      "note": "EDTF text names a day the calendar has, and a span runs forward between two dates. The schema checks the digits, and none of these."
+    },
+    {
+      "name": "archive-interval-of-one-date",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/archive-interval-of-one-date.cbor",
+      "sha256": "a72c1483d3ab96dedaac112dcaa92a6bc8ef6797e16b1aa8257014df2753be3f",
+      "note": "EDTF text names a day the calendar has, and a span runs forward between two dates. The schema checks the digits, and none of these."
+    },
+    {
+      "name": "archive-restriction-not-repeated",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/archive-restriction-not-repeated.cbor",
+      "sha256": "f5036512bbaef095d5a7ffe32b328ccac66fcfad20bdfc1f05859717c05c6b3d",
+      "note": "Every bundle inside a restricted one repeats the restriction, no earlier, at every depth. Otherwise a save split out of a restricted card or a collection could be published at once."
+    },
+    {
+      "name": "archive-restriction-earlier-inside",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/archive-restriction-earlier-inside.cbor",
+      "sha256": "52807492cd4becdf66d9b28714423e9554cffce61cda59565260d637d6425a7a",
+      "note": "Every bundle inside a restricted one repeats the restriction, no earlier, at every depth. Otherwise a save split out of a restricted card or a collection could be published at once."
+    },
+    {
+      "name": "archive-restriction-not-repeated-two-levels-down",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/archive-restriction-not-repeated-two-levels-down.cbor",
+      "sha256": "0ecf9bebdbf01d52a43efa3c964d7fdc212a442eaed8d60942897dd19b711114",
+      "note": "Every bundle inside a restricted one repeats the restriction, no earlier, at every depth. Otherwise a save split out of a restricted card or a collection could be published at once."
+    },
+    {
+      "name": "path-too-long",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/path-too-long.cbor",
+      "sha256": "a81c8b9d9978ecdf52025ef36092cfcbc7dbf2432d96ce01fef5edb07560d53e",
+      "note": "A path's segments run to at most 512 bytes together, so a consumer can size the head region. Each of these is short enough on its own."
     }
   ]
 }

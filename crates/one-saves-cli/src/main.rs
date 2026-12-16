@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
 use one_saves::extension::{Civil, SHOWN_BYTES, SHOWN_CHARS};
-use one_saves::{Bundle, Game, Name, Origin, Part, PartKind, Recorded, Source, TakenWith};
+use one_saves::{Archive, Bundle, Game, Name, Origin, Part, PartKind, Recorded, Source, TakenWith};
 use one_saves_convert::{Format, Profile, card, detect, n64dd, raw};
 
 mod n64;
@@ -1736,23 +1736,118 @@ fn describe(bundle: &Bundle, indent: usize, depth: usize) {
     for part in &bundle.parts {
         describe_part(part, indent + 2, depth);
     }
+    if let Some(archive) = &bundle.archive {
+        describe_archive(indent, archive);
+    }
+    // Elements a later version put after the archive, which nothing here knows how to read.
+    for value in &bundle.unknown {
+        field(indent, "unknown", &cut_diagnostic(value));
+    }
+}
+
+/// What an archive map says of how the save came to be kept, one fact a line.
+///
+/// The files are listed by name with where their bytes went, and the attachments by name with
+/// their type and size: what they hold is the reason to extract them, not to read them here.
+fn describe_archive(indent: usize, archive: &Archive) {
+    let mut lines = Vec::new();
+    for (catalog, id) in &archive.ids {
+        lines.push(format!("{catalog} = {}", printable(&id.to_string())));
+    }
+    if let Some(played) = &archive.played {
+        lines.push(format!("played {}", printable(&played.to_string())));
+    }
+    if let Some(captured) = &archive.captured_at {
+        lines.push(format!("captured {}", printable(&captured.to_string())));
+    }
+    if let Some(reads) = archive.reads {
+        lines.push(format!("read {reads} time(s) to make the dump"));
+    }
+    for file in &archive.files {
+        let name = printable(&file.name.to_string());
+        let held = match (file.part, &file.attachment) {
+            (Some(part), _) => format!("in part {part}"),
+            (None, Some(attachment)) => format!("in attachment {}", printable(&attachment.to_string())),
+            (None, None) => "not kept".to_owned(),
+        };
+        let size = file.size.map_or_else(String::new, |size| format!(", {size} bytes"));
+        lines.push(format!("file {name} ({held}{size})"));
+    }
+    if let Some(item) = &archive.item {
+        let bits: Vec<String> = [&item.maker, &item.model, &item.serial_number, &item.board]
+            .into_iter()
+            .flatten()
+            .map(|text| printable(text))
+            .collect();
+        lines.push(format!("item {}", bits.join(", ")).trim_end().to_owned());
+        if let Some(battery) = &item.battery {
+            lines.push(format!("battery {battery}"));
+        }
+        if let Some(condition) = &item.condition {
+            lines.push(format!("condition {}", printable(condition)));
+        }
+        for image in &item.images {
+            lines.push(format!("image {}", printable(&image.to_string())));
+        }
+    }
+    if let Some(alteration) = &archive.alteration {
+        lines.push(format!("alteration {alteration}"));
+    }
+    for (role, agents) in &archive.credits {
+        for agent in agents {
+            lines.push(format!("{role} {}", printable(&agent.name)));
+        }
+    }
+    if let Some(rights) = &archive.rights {
+        for (label, text) in
+            [("rights", &rights.statement), ("held by", &rights.holder), ("terms", &rights.terms)]
+        {
+            if let Some(text) = text {
+                lines.push(format!("{label} {}", printable(text)));
+            }
+        }
+        if let Some(until) = rights.restricted_until {
+            lines.push(format!("restricted until {} UTC", Civil(until)));
+        }
+    }
+    for (relation, hashes) in &archive.relations {
+        for hash in hashes {
+            lines.push(format!("{relation} {hash}"));
+        }
+    }
+    for subject in &archive.subjects {
+        lines.push(format!("subject {}", printable(subject)));
+    }
+    for attachment in &archive.attachments {
+        lines.push(format!(
+            "attachment {} ({}, {} bytes)",
+            printable(&attachment.name.to_string()),
+            printable(&attachment.content_type),
+            attachment.payload.len()
+        ));
+    }
+    lines.extend(unknown_keys(&archive.unknown).map(|line| format!("unknown {line}")));
+    for (index, line) in lines.iter().enumerate() {
+        field(indent, if index == 0 { "archive" } else { "" }, line);
+    }
 }
 
 /// A part's line, and beneath it everything else the part says, down to the bundle it holds if it
 /// holds one. `depth` is the depth of the bundle the part is in.
 fn describe_part(part: &Part, indent: usize, depth: usize) {
     let kind = part.kind.as_str().unwrap_or("save");
-    // A state's data and its picture take no role, so they come out of no socket to name.
+    // A state's data, its picture and its pieces of the ROM take no role, so they come out of no
+    // socket to name.
     let role = match (&part.role, &part.kind) {
         (Some(role), _) => role.as_str(),
-        (None, PartKind::State | PartKind::Screenshot) => "",
+        (None, PartKind::State | PartKind::Screenshot | PartKind::Excerpt) => "",
         (None, _) => "primary",
     };
     // A save's own product code, where the card carried one. It is what identifies a part
     // whose format writes no name — a Neo Geo card has no filenames at all, and a game that
     // skips the BIOS's title convention leaves `path` empty with nothing else to go on.
     let serial = printable(part.game.as_ref().and_then(|game| game.serial.as_deref()).unwrap_or(""));
-    let path = printable(part.path.as_deref().unwrap_or(""));
+    let path = printable(&part.path.as_ref().map(ToString::to_string).unwrap_or_default());
     let slot = part.slot.map_or_else(String::new, |s| format!("slot {s}"));
     // A card can hold 200 saves, so the id is padded as a token rather than as a number: a
     // bracket that moves is worse to read down a column than one that does not.
@@ -1833,6 +1928,18 @@ fn describe_part(part: &Part, indent: usize, depth: usize) {
     if let Some(dirent) = &part.dirent {
         field(indent, "dirent", &shown_bytes(dirent));
     }
+    if let Some(filename) = &part.filename {
+        field(indent, "filename", &printable(&filename.to_string()));
+    }
+    // An excerpt's place in the ROM, and how much of it a producer asked for where that is more
+    // than the bytes it holds.
+    if let Some(offset) = part.offset {
+        let address = part.address.map_or_else(String::new, |address| format!(", address {address:#x}"));
+        field(indent, "rom offset", &format!("{offset:#x}{address}"));
+    }
+    if let Some(requested) = part.requested {
+        field(indent, "requested", &format!("{requested} bytes"));
+    }
     for key in part.extensions.keys() {
         field(indent, "extension", &describe_extension(&part.extensions, key));
     }
@@ -1875,9 +1982,9 @@ fn describe_taken_with(indent: usize, taken_with: &TakenWith) {
     entry(&mut lines, "firmware", taken_with.firmware.as_ref(), |files| {
         files
             .iter()
-            .map(|(file, hashes)| {
-                let hashes: Vec<String> = hashes.iter().map(ToString::to_string).collect();
-                format!("{} {}", printable(file), hashes.join(" "))
+            .map(|file| {
+                let hashes: Vec<String> = file.hashes.iter().map(ToString::to_string).collect();
+                format!("{} {}", printable(&file.path.to_string()), hashes.join(" "))
             })
             .collect()
     });
@@ -1973,11 +2080,36 @@ fn describe_game(indent: usize, game: &Game) {
         field(indent, "", &hash.to_string());
     }
     for (resolver, id) in &game.game_id {
-        let id = match id {
-            one_saves::GameId::Uint(n) => n.to_string(),
-            one_saves::GameId::Text(t) => printable(t),
-        };
-        field(indent, "", &format!("{resolver} = {id}"));
+        field(indent, "", &format!("{resolver} = {}", printable(&id.to_string())));
+    }
+    // What the game ships on: its kind, then each memory it saves to.
+    if let Some(medium) = &game.medium {
+        field(indent, "", &format!("medium {}", medium.kind));
+        for memory in medium.save.iter().flatten() {
+            let width = memory.width.map_or_else(String::new, |width| format!(", {width}-bit"));
+            let name: String = [&memory.part, &memory.name]
+                .into_iter()
+                .flatten()
+                .map(|text| ", ".to_owned() + &printable(text))
+                .collect();
+            field(
+                indent,
+                "",
+                &format!("saves to {} of {} bytes{width}{name}", memory.memory_type, memory.size),
+            );
+        }
+        if let Some(clock) = &medium.clock {
+            field(indent, "", &format!("clock {clock}"));
+        }
+        for (key, value) in &medium.kind_keys {
+            field(indent, "", &format!("medium key {key} = {}", cut_diagnostic(value)));
+        }
+        for key in medium.extensions.keys() {
+            field(indent, "", &format!("medium extension {}", describe_extension(&medium.extensions, key)));
+        }
+        for line in unknown_keys(&medium.unknown) {
+            field(indent, "", &format!("medium unknown {line}"));
+        }
     }
     // Clues none of the fields above name, such as a ROM header's revision byte.
     for key in game.extensions.keys() {
@@ -1998,14 +2130,18 @@ fn system_name(system: &one_saves::Slug) -> String {
 /// Nothing here knows what such a key means, so its value is CBOR in diagnostic notation, cut at
 /// the length an extension value is.
 fn unknown_keys(keys: &one_saves::UnknownKeys) -> impl Iterator<Item = String> + '_ {
-    keys.iter().map(|(key, value)| {
-        let text = value.diagnostic_flat();
-        let text = match text.char_indices().nth(SHOWN_CHARS - 1) {
-            Some((cut, _)) if text.chars().nth(SHOWN_CHARS).is_some() => format!("{}…", &text[..cut]),
-            _ => text,
-        };
-        format!("key {key} = {}", printable(&text))
-    })
+    keys.iter().map(|(key, value)| format!("key {key} = {}", cut_diagnostic(value)))
+}
+
+/// A value nothing here knows how to read, in diagnostic notation, cut at the length an extension
+/// value is and escaped like any other text out of the file.
+fn cut_diagnostic(value: &one_saves::dcbor::CBOR) -> String {
+    let text = value.diagnostic_flat();
+    let text = match text.char_indices().nth(SHOWN_CHARS - 1) {
+        Some((cut, _)) if text.chars().nth(SHOWN_CHARS).is_some() => format!("{}…", &text[..cut]),
+        _ => text,
+    };
+    printable(&text)
 }
 
 /// Bytes the format keeps opaque, as the head of them in hex and how many there are.

@@ -112,7 +112,7 @@ fn a_note_is_named_by_its_serial_and_spelled_through_its_pak_s_table() {
             let pak = pak_in(&device, 1);
             let [note] = pak.parts.as_slice() else { panic!("{game} from {core}: one note") };
             assert_eq!(serial(note), Some(code));
-            assert_eq!(note.path.as_deref(), Some(path));
+            assert_eq!(note.path.as_ref().map(ToString::to_string).as_deref(), Some(path));
             assert_eq!(note.slot, Some(0));
             assert_eq!(label(note), title);
             let save = Bundle::from_slice(&note.payload).expect("a save");

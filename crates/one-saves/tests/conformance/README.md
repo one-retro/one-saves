@@ -19,8 +19,9 @@ not. An implementation that caps the depth at some number of its own will reject
 
 **Whether an unknown value round-trips.** The `round-trip` cases, and several `valid` ones, carry a name or key the spec
 expects a decoder not to recognise: `third-party-kind`, `part-extension-keys`, `game-extension-keys`, `game-ids` with an
-unknown resolver, `n64-chip-with-a-later-key`. Accepting them is only half the requirement. The other half is that
-re-encoding preserves them unchanged, which is a round-trip test rather than an accept/reject one.
+unknown resolver, `n64-chip-with-a-later-key`, and the `top-level-element-*` cases with an element past the archive.
+Accepting them is only half the requirement. The other half is that re-encoding preserves them unchanged, which is a
+round-trip test rather than an accept/reject one.
 
 ## Schemas
 

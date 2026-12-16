@@ -68,8 +68,8 @@ const MAX_ITEM_COUNT: usize = 64;
 /// state's picture into the screen it is running and clips whatever is past it.
 const LARGEST_SCREEN: (u32, u32) = (256, 224);
 
-/// The `path` prefix an item mGBA keeps for itself takes as an `aux` part.
-const ITEM_PATH: &str = "extdata/";
+/// The `path` segment an item mGBA keeps for itself takes as an `aux` part, before its tag.
+const ITEM_PATH: &str = "extdata";
 
 /// mGBA's items of extra data, each with its tag, in the order the file holds them.
 type Items = Vec<(u32, Vec<u8>)>;
@@ -290,12 +290,11 @@ pub fn write(bundle: &Bundle, stem: &str) -> Result<Rebuilt> {
         items.push((CHEATS, cheats_text(cheats).into_bytes()));
     }
     for part in &contents.aux {
-        match part
-            .path
-            .as_deref()
-            .and_then(|path| path.strip_prefix(ITEM_PATH))
-            .and_then(|tag| tag.parse().ok())
-        {
+        let tag: Option<u32> = match part.path.as_ref().map(one_saves::Path::segments) {
+            Some([folder, tag]) if folder == ITEM_PATH => tag.parse().ok(),
+            _ => None,
+        };
+        match tag {
             Some(tag) => items.push((tag, item(part)?)),
             None => left_out.push(part.id),
         }
@@ -344,7 +343,10 @@ pub fn write(bundle: &Bundle, stem: &str) -> Result<Rebuilt> {
 fn aux(tag: u32, item: Vec<u8>) -> Part {
     Part::new(0, item)
         .kind(PartKind::Aux)
-        .path(format!("{ITEM_PATH}{tag}"))
+        .path(
+            one_saves::Path::new([ITEM_PATH.to_owned(), tag.to_string()])
+                .expect("a word and digits are a path"),
+        )
         .content_type("application/octet-stream")
 }
 
@@ -652,7 +654,7 @@ mod tests {
             "the image, without mGBA's chunks"
         );
         assert_eq!(bundle.parts[2].payload.as_slice(), save.as_slice());
-        assert_eq!(bundle.parts[3].path.as_deref(), Some("extdata/4"));
+        assert_eq!(bundle.parts[3].path.as_ref().map(ToString::to_string).as_deref(), Some("extdata/4"));
         let sets = &bundle.parts[0].extensions.get::<CheatsMgba>().unwrap().sets;
         assert_eq!(sets[0].directives, ["GSAv1"]);
 
@@ -949,7 +951,7 @@ mod tests {
         ] {
             let bundle = read_as(&pack_bare(&gba_data(), &items).unwrap(), "game.ss1").unwrap();
             assert_eq!(bundle.parts[1].kind, PartKind::Aux);
-            assert_eq!(bundle.parts[1].path.as_deref(), Some("extdata/1"));
+            assert_eq!(bundle.parts[1].path.as_ref().map(ToString::to_string).as_deref(), Some("extdata/1"));
         }
     }
 
@@ -964,7 +966,8 @@ mod tests {
         ];
         let file = pack_bare(&gba_data(), &items).unwrap();
         let bundle = read_as(&file, "game.ss1").unwrap();
-        let paths: Vec<_> = bundle.parts[2..].iter().map(|part| part.path.as_deref().unwrap()).collect();
+        let paths: Vec<String> =
+            bundle.parts[2..].iter().map(|part| part.path.as_ref().unwrap().to_string()).collect();
         assert_eq!(
             paths,
             ["extdata/2", "extdata/3", "extdata/257", "extdata/258"],
@@ -991,8 +994,10 @@ mod tests {
     fn what_mgba_has_no_item_for_is_left_out() {
         let mut bundle =
             read_as(&pack_bare(&gba_data(), &[(SAVEDATA, vec![1; 512])]).unwrap(), "game.ss1").unwrap();
-        bundle.parts.push(Part::new(2, *b"SAVE").path("other.sav"));
-        bundle.parts.push(Part::new(3, *b"MORE").kind(PartKind::Aux).path("notes"));
+        bundle.parts.push(Part::new(2, *b"SAVE").path(one_saves::Path::name("other.sav").unwrap()));
+        bundle
+            .parts
+            .push(Part::new(3, *b"MORE").kind(PartKind::Aux).path(one_saves::Path::name("notes").unwrap()));
         bundle.validate().unwrap();
         let rebuilt = write(&bundle, "game").unwrap();
         assert_eq!(rebuilt.left_out, [2, 3], "a second save, and a part that names no item");

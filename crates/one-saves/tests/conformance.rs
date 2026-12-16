@@ -82,7 +82,7 @@ fn corpus() {
     let count = |expect| cases.iter().filter(|c| c.expect == expect).count();
     assert_eq!(
         [Expect::Valid, Expect::RoundTrip, Expect::Invalid].map(count),
-        [57, 8, 160],
+        [79, 18, 245],
         "the corpus is not the size it should be"
     );
 
@@ -239,7 +239,7 @@ fn a_decoder_keeps_integer_keys_a_later_version_wrote() {
 
         assert!(
             Bundle::from_slice_with(&bytes, Strictness::Schema).is_err(),
-            "{name} must fail against the version 0.12 schema"
+            "{name} must fail against the version 0.13 schema"
         );
 
         let bundle = Bundle::from_slice(&bytes)
@@ -454,7 +454,9 @@ fn a_state_says_when_and_with_what_it_was_taken() {
     assert_eq!(with.word_size, Some(Recorded::Known(WordSize::Bits64)));
     assert_eq!(with.language, Some(Recorded::Known("ja".to_owned())));
     let firmware = with.firmware.as_ref().and_then(Recorded::known).expect("a known BIOS");
-    assert_eq!(firmware.keys().map(String::as_str).collect::<Vec<_>>(), ["dc/dc_boot.bin"]);
+    let paths: Vec<String> = firmware.iter().map(|file| file.path.to_string()).collect();
+    assert_eq!(paths, ["dc/dc_boot.bin", "dc/dc_flash.bin"]);
+    assert_eq!(firmware[0].path.segments(), ["dc", "dc_boot.bin"]);
     let options = with.options.as_ref().and_then(Recorded::known).expect("the core's options");
     assert_eq!(options.get("reicast_region").map(String::as_str), Some("Japan"));
     assert!(with.unknown.is_empty(), "every key in it is a field");
@@ -564,16 +566,15 @@ fn taken_with_keeps_keys_a_later_version_or_a_third_party_wrote() {
 fn a_taken_with_built_in_code_reads_back_as_built() {
     use std::collections::BTreeMap;
 
-    use one_saves::{ByteOrder, HashAlgorithm, HashValue, Recorded, TakenWith, WordSize};
+    use one_saves::{ByteOrder, FirmwareFile, HashAlgorithm, HashValue, Recorded, TakenWith, WordSize};
 
-    let bios = vec![
-        HashValue::sha256_of(b"SCPH-5501"),
-        HashValue::new(HashAlgorithm::Sha1, vec![0x5A; 20]).unwrap(),
-    ];
+    let bios = FirmwareFile::new(one_saves::Path::parse("bios/scph5501.bin").unwrap())
+        .hash(HashValue::new(HashAlgorithm::Sha1, vec![0x5A; 20]).unwrap())
+        .hash(HashValue::sha256_of(b"SCPH-5501"));
     let known = TakenWith::default()
         .byte_order(ByteOrder::Big)
         .word_size(WordSize::Bits32)
-        .firmware(BTreeMap::from([("bios/scph5501.bin".to_owned(), bios)]))
+        .firmware(vec![bios])
         .language("pt-BR")
         .options(BTreeMap::from([("duckstation.gpu".to_owned(), "software".to_owned())]))
         .format_version(93);
@@ -604,4 +605,128 @@ fn one_malformed_save_fails_the_card_it_sits_on() {
         fs::read(corpus_dir().join("invalid/nested-save-spelling-out-a-default.cbor")).expect("read case");
     let error = Bundle::from_slice(&bytes).expect_err("a card holding a malformed save is malformed");
     assert!(error.path().starts_with("parts[1]"), "names the save that broke it: {error}");
+}
+
+fn case(path: &str) -> Vec<u8> {
+    fs::read(corpus_dir().join(format!("{path}.cbor"))).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// A medium is read for its keys every kind shares, and its kind's own keys are carried as they
+/// came: checking them is the kind's page's business, not this crate's.
+#[test]
+fn a_game_says_what_it_ships_on() {
+    use one_saves::MemoryType;
+
+    let bundle = Bundle::from_slice(&case("valid/game-medium")).expect("valid");
+    let medium = bundle.header.game.as_ref().and_then(|game| game.medium.as_ref()).expect("a medium");
+    assert_eq!(medium.kind.as_str(), "gb");
+    let save = medium.save.as_deref().expect("what it saves to");
+    assert_eq!((&save[0].memory_type, save[0].size), (&MemoryType::Sram, 32_768));
+    assert_eq!(medium.clock.as_ref().map(one_saves::Slug::as_str), Some("mbc3"));
+    assert_eq!(medium.kind_keys.keys().copied().collect::<Vec<_>>(), [8, 13, 15], "the kind's keys, kept");
+
+    // A medium that saves nothing says so with an empty list, which is not an absent one.
+    let bundle = Bundle::from_slice(&case("valid/game-medium-saves-nothing")).expect("valid");
+    let medium = bundle.header.game.as_ref().and_then(|game| game.medium.as_ref()).expect("a medium");
+    assert_eq!(medium.save.as_deref(), Some(&[][..]));
+
+    // Keys 3 to 7, a new memory type and a new key on a memory are a later version's, which a
+    // decoder keeps and the schema refuses.
+    for name in [
+        "game-medium-key-kept-for-every-kind",
+        "game-medium-memory-type-unknown",
+        "game-medium-memory-unknown-key",
+    ] {
+        let bytes = case(&format!("round-trip/{name}"));
+        assert!(Bundle::from_slice_with(&bytes, Strictness::Schema).is_err(), "{name}");
+        let bundle = Bundle::from_slice(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(bundle.to_vec().unwrap(), bytes, "{name}");
+    }
+
+    // And one built in code reads back as built.
+    let medium = one_saves::Medium::new(one_saves::Slug::parse("gb").unwrap())
+        .memory(one_saves::Memory::new(MemoryType::Sram, 8192))
+        .clock(one_saves::Slug::parse("mbc3").unwrap())
+        .kind_key(8, one_saves::dcbor::CBOR::from("POKEMON RED"));
+    let game = one_saves::Game::default().title("Pokemon Red").medium(medium);
+    let bundle =
+        Bundle::new(one_saves::Header::default().game(game), vec![one_saves::Part::new(0, vec![0; 8192])]);
+    assert_eq!(Bundle::from_slice(&bundle.to_vec().unwrap()).unwrap(), bundle);
+}
+
+/// A state's excerpts are read with their place in the ROM, and a byte of the ROM is looked up
+/// through them.
+#[test]
+fn a_state_carries_the_rom_its_data_points_at() {
+    let bundle = Bundle::from_slice(&case("valid/state-excerpts")).expect("valid");
+    let places: Vec<_> =
+        bundle.excerpts().map(|part| (part.offset, part.address, part.payload.len())).collect();
+    assert_eq!(places, [(Some(0x03_4A10), Some(0xC3_4A10), 412), (Some(0x03_4C00), Some(0xC3_4C00), 96)]);
+    let first = &bundle.excerpts().next().unwrap().payload;
+    assert_eq!(bundle.rom_byte_at_address(0xC3_4A10), Some(first[0]));
+    assert_eq!(bundle.rom_byte_at_offset(0x03_4A10), Some(first[0]));
+    assert_eq!(bundle.rom_byte_at_offset(0x03_4BB0), None, "between the runs, which nothing carries");
+
+    // The same run at two mirrors is two excerpts, each at its own address.
+    let bundle = Bundle::from_slice(&case("valid/state-excerpts-mirrored")).expect("valid");
+    let addresses: Vec<_> = bundle.excerpts().map(|part| part.address).collect();
+    assert_eq!(addresses.len(), 2);
+    assert_ne!(addresses[0], addresses[1]);
+}
+
+/// The archive map follows the parts, and what it says of the file a save came in is read.
+#[test]
+fn an_archive_map_says_how_the_save_was_kept() {
+    use one_saves::archive::{Alteration, ArchiveFile, Attachment, CreditRole, Date};
+
+    let bundle = Bundle::from_slice(&case("valid/archived-file-kept")).expect("valid");
+    let archive = bundle.archive.as_ref().expect("an archive map");
+    let [file] = archive.files.as_slice() else { panic!("one file") };
+    let kept_in = file.attachment.as_ref().expect("kept in an attachment");
+    assert!(archive.attachment_named(kept_in).is_some(), "names an attachment the map holds");
+
+    let bundle = Bundle::from_slice(&case("valid/archived-file-left-behind")).expect("valid");
+    let file = &bundle.archive.as_ref().unwrap().files[0];
+    assert_eq!(file.name.segments(), ["gpsp", "Pokemon Emerald.sav"]);
+    assert_eq!((file.part, file.attachment.as_ref(), file.size), (None, None, Some(131_072)));
+
+    // A restriction binds what the bundle holds, which carries one of its own, no earlier.
+    let bundle = Bundle::from_slice(&case("valid/archive-restriction-later-inside")).expect("valid");
+    let inner = Bundle::from_slice(&bundle.parts[0].payload).unwrap();
+    assert!(inner.restricted_until() >= bundle.restricted_until() && bundle.restricted_until().is_some());
+
+    // And one built in code reads back as built.
+    let archive = one_saves::Archive::new()
+        .played(Date::edtf("1999~"))
+        .file(ArchiveFile::in_attachment(
+            one_saves::Path::name("Red.sav").unwrap(),
+            one_saves::Path::name("Red.sav").unwrap(),
+        ))
+        .alteration(Alteration::Unaltered)
+        .credit(CreditRole::Dumper, one_saves::archive::Agent::new("A. Dumper"))
+        .attachment(Attachment::new(
+            one_saves::Path::name("Red.sav").unwrap(),
+            "application/octet-stream",
+            vec![1; 32],
+        ));
+    let bundle =
+        Bundle::new(one_saves::Header::default(), vec![one_saves::Part::new(0, *b"SAVE")]).archive(archive);
+    bundle.validate().expect("a valid archive");
+    assert_eq!(Bundle::from_slice(&bundle.to_vec().unwrap()).unwrap(), bundle);
+}
+
+/// An element a later version puts after the archive map is kept by a decoder, `null` and all
+/// where the archive is left out before it, and refused by the schema.
+#[test]
+fn a_decoder_keeps_elements_a_later_version_put_after_the_archive() {
+    for (name, archive) in
+        [("top-level-element-unknown", true), ("top-level-element-after-no-archive", false)]
+    {
+        let bytes = case(&format!("round-trip/{name}"));
+        let error = Bundle::from_slice_with(&bytes, Strictness::Schema).expect_err(name);
+        assert!(matches!(error.kind(), one_saves::ErrorKind::UnknownElement(3)), "{name}: {error}");
+        let bundle = Bundle::from_slice(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!((bundle.archive.is_some(), bundle.unknown.len()), (archive, 1), "{name}");
+        assert_eq!(bundle.to_vec().unwrap(), bytes, "{name}");
+    }
 }

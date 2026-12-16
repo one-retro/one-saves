@@ -231,11 +231,11 @@ mod ps2 {
 
         // The console's folders are not saves, so every save that is left names its game.
         every_save_names_a_game(&bundle);
-        let system: Vec<&str> = bundle
+        let system: Vec<String> = bundle
             .parts
             .iter()
             .filter(|part| part.kind == PartKind::System)
-            .map(|part| part.path.as_deref().expect("a path"))
+            .map(|part| part.path.as_ref().expect("a path").to_string())
             .collect();
         assert_eq!(
             system,
@@ -265,7 +265,7 @@ mod ps2 {
         let file = bundle
             .parts
             .iter_mut()
-            .find(|part| part.path.as_deref() == Some("BWNETCNF/BWNETCNF"))
+            .find(|part| part.path.as_ref().map(ToString::to_string).as_deref() == Some("BWNETCNF/BWNETCNF"))
             .expect("the settings file");
         // The seconds of `sceMcStDateTime` at 0x18, the entry's modification time.
         file.dirent.as_mut().expect("an entry")[0x19] ^= 1;

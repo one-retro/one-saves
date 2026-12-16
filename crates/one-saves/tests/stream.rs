@@ -22,6 +22,10 @@ use one_saves::{
 
 mod differential;
 
+fn path_of(text: &str) -> one_saves::Path {
+    one_saves::Path::parse(text).unwrap()
+}
+
 use differential::{
     Agreement, BYTES, Fault, UNEVEN, WHOLE, agree, agree_cut, fault, reference, single_faults, stream,
 };
@@ -39,7 +43,7 @@ fn corpus() -> Vec<(String, Vec<u8>)> {
         }
     }
     cases.sort();
-    assert_eq!(cases.len(), 225, "the corpus is not the size it should be");
+    assert_eq!(cases.len(), 342, "the corpus is not the size it should be");
     cases
 }
 
@@ -133,19 +137,19 @@ fn busy_save() -> Bundle {
     header.extensions.insert_cbor(rdns("com.example.note"), CBOR::from("kept as is"));
     let mut aux = Part::new(2, patterned(300, 9))
         .kind(PartKind::Aux)
-        .path("rtc.bin")
+        .path(path_of("rtc.bin"))
         .content_type("application/octet-stream");
     aux.extensions
         .insert_cbor(rdns("com.example.tag"), CBOR::from(vec![CBOR::from(1u64), CBOR::from("two")]));
     aux.extensions.insert_cbor(rdns("org.example.z"), CBOR::from(false));
-    let mut later = Part::new(3, patterned(40, 3)).path("later");
+    let mut later = Part::new(3, patterned(40, 3)).path(path_of("later"));
     later.unknown.insert(20, CBOR::from(7u64));
     later.unknown.insert(-5, CBOR::from("after the payload"));
     Bundle::new(
         header,
         vec![
             Part::new(0, patterned(1024, 1)).role(slug("cartridge")),
-            Part::new(1, Vec::new()).path("empty"),
+            Part::new(1, Vec::new()).path(path_of("empty")),
             aux,
             later,
         ],
@@ -159,11 +163,11 @@ fn cards() -> Vec<Bundle> {
         vec![
             Part::new(0, save_bytes("Metal Gear Solid", &patterned(8192, 2)))
                 .kind(PartKind::Bundle)
-                .path("BASLUS-00594")
+                .path(path_of("BASLUS-00594"))
                 .dirent(vec![0x51; 128]),
             Part::new(1, save_bytes("Final Fantasy VII", &patterned(8192, 5)))
                 .kind(PartKind::Bundle)
-                .path("BASCUS-94163")
+                .path(path_of("BASCUS-94163"))
                 .dirent(vec![0x51; 128])
                 .slot(3),
         ],
@@ -171,9 +175,11 @@ fn cards() -> Vec<Bundle> {
     let ps2 = Bundle::new(
         Header::new(Shape::Card).card(Card::new(slug("ps2-mc"), 8_388_608)),
         vec![
-            Part::new(0, save_bytes("Ico", &patterned(512, 7))).kind(PartKind::Bundle).path("BASCUS-97113"),
-            Part::new(1, Vec::new()).kind(PartKind::System).path("BWNETCNF"),
-            Part::new(2, *b"NET").kind(PartKind::System).path("BWNETCNF/BWNETCNF"),
+            Part::new(0, save_bytes("Ico", &patterned(512, 7)))
+                .kind(PartKind::Bundle)
+                .path(path_of("BASCUS-97113")),
+            Part::new(1, Vec::new()).kind(PartKind::System).path(path_of("BWNETCNF")),
+            Part::new(2, *b"NET").kind(PartKind::System).path(path_of("BWNETCNF/BWNETCNF")),
         ],
     );
     vec![ps1, ps2]
@@ -187,7 +193,7 @@ fn deepest() -> Bundle {
         vec![
             Part::new(0, save_bytes("Mario Kart 64", &patterned(256, 4)))
                 .kind(PartKind::Bundle)
-                .path("MARIOKART64")
+                .path(path_of("MARIOKART64"))
                 .dirent(vec![0; 32]),
         ],
     );
@@ -207,7 +213,9 @@ fn deepest() -> Bundle {
         Header::new(Shape::Collection),
         vec![
             Part::new(0, device.to_vec().unwrap()).kind(PartKind::Bundle),
-            Part::new(1, save_bytes("Ridge Racer", &patterned(64, 8))).kind(PartKind::Bundle).path("other"),
+            Part::new(1, save_bytes("Ridge Racer", &patterned(64, 8)))
+                .kind(PartKind::Bundle)
+                .path(path_of("other")),
         ],
     )
 }
@@ -426,7 +434,7 @@ fn a_header_is_refused_before_any_part_arrives() {
 #[test]
 fn a_part_is_described_before_its_payload_arrives() {
     let payload = patterned(1 << 16, 2);
-    let bundle = Bundle::new(Header::default(), vec![Part::new(7, payload.clone()).path("SAVE")]);
+    let bundle = Bundle::new(Header::default(), vec![Part::new(7, payload.clone()).path(path_of("SAVE"))]);
     let bytes = bundle.to_vec().unwrap();
     let payload_at = find(&bytes, &payload[..32]);
 
@@ -446,7 +454,7 @@ fn a_part_is_described_before_its_payload_arrives() {
     let [head] = heads.as_slice() else { panic!("one part head, before its payload: {heads:?}") };
     assert_eq!((head.id, head.size), (7, payload.len() as u64));
     assert_eq!(head.sha256, HashValue::sha256_of(&payload));
-    assert_eq!(head.path.as_deref(), Some("SAVE"));
+    assert_eq!(head.path, Some(path_of("SAVE")));
 }
 
 #[test]
@@ -475,8 +483,10 @@ fn a_payload_is_handed_over_from_the_input_itself() {
 #[test]
 fn a_digest_that_does_not_match_is_refused_at_the_end_of_its_part() {
     // Both refuse it; the reader does once the payload has gone by, before the part ends.
-    let mut bundle =
-        Bundle::new(Header::default(), vec![Part::new(0, *b"SAVE"), Part::new(1, *b"MORE").path("b")]);
+    let mut bundle = Bundle::new(
+        Header::default(),
+        vec![Part::new(0, *b"SAVE"), Part::new(1, *b"MORE").path(path_of("b"))],
+    );
     bundle.parts[0].sha256 = HashValue::sha256_of(b"something else");
     let bytes = bundle.to_cbor().to_cbor_data();
     let refused = Bundle::from_slice(&bytes).unwrap_err();
@@ -587,7 +597,7 @@ fn nesting_up_to_the_limit_reads() {
 fn card_holding(entry: Vec<u8>) -> Vec<u8> {
     unchecked(&Bundle::new(
         Header::new(Shape::Card).card(Card::new(slug("ps1-mc"), 131_072)),
-        vec![Part::new(0, entry).kind(PartKind::Bundle).path("BASLUS-00594").dirent(vec![0; 128])],
+        vec![Part::new(0, entry).kind(PartKind::Bundle).path(path_of("BASLUS-00594")).dirent(vec![0; 128])],
     ))
 }
 
@@ -659,7 +669,7 @@ fn a_fault_three_bundles_down_is_named_from_the_outside_in() {
     let mut device = Bundle::from_slice(&collection.parts[0].payload_bytes()).unwrap();
     let mut pak = Bundle::from_slice(&device.parts[1].payload_bytes()).unwrap();
     // The note's name is not spelled from an N64 pak's table.
-    pak.parts[0].path = Some("mariokart64".into());
+    pak.parts[0].path = Some(path_of("mariokart64"));
     device.parts[1] = Part::new(1, unchecked(&pak)).kind(PartKind::Bundle).role(slug("controller-pak-1"));
     collection.parts[0] = Part::new(0, unchecked(&device)).kind(PartKind::Bundle);
     let bytes = unchecked(&collection);

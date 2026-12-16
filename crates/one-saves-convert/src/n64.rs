@@ -981,7 +981,7 @@ mod tests {
             let card = Bundle::from_slice(&save.parts[1].payload).unwrap();
             assert_eq!(card.header.shape, Shape::Card);
             assert_eq!(card.parts.len(), 1, "Mario Kart's one note");
-            assert_eq!(card.parts[0].path.as_deref(), Some("MARIOKART64"));
+            assert_eq!(card.parts[0].path.as_ref().map(ToString::to_string).as_deref(), Some("MARIOKART64"));
 
             // Onto a device whose pak has moved on: Mario Kart's note replaced, Mario 64's kept.
             let mut elsewhere = blank_srm();
@@ -1019,7 +1019,7 @@ mod tests {
             let save = game_save(&device, "NKTE").unwrap();
             let card = Bundle::from_slice(&save.parts[1].payload).unwrap();
             assert_eq!(card.parts.len(), 1);
-            assert_eq!(card.parts[0].path.as_deref(), Some("MARIOKART64"));
+            assert_eq!(card.parts[0].path.as_ref().map(ToString::to_string).as_deref(), Some("MARIOKART64"));
 
             // Back onto a pak holding a ghost under the American code: the one replaces the other,
             // rather than the game having two.

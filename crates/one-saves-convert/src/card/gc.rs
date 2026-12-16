@@ -279,7 +279,7 @@ pub fn write(bundle: &Bundle) -> Result<Vec<u8>> {
             slot: 0,
             game_code: game_code.to_owned(),
             maker_code: maker_code.to_owned(),
-            filename: save.path.unwrap_or_default(),
+            filename: save.path.map(|path| path.to_string()).unwrap_or_default(),
             dirent,
             data: save.bytes,
         });
@@ -355,7 +355,10 @@ mod tests {
         // The header block carries the flash serial a PSO save is signed against.
         assert_eq!(card_map.system_area.as_ref().map(Vec::len), Some(gc_memcard::BLOCK));
 
-        assert_eq!(bundle.parts[0].path.as_deref(), Some("super_mario_sunshine"));
+        assert_eq!(
+            bundle.parts[0].path.as_ref().map(ToString::to_string).as_deref(),
+            Some("super_mario_sunshine")
+        );
         assert_eq!(bundle.parts[0].dirent.as_ref().map(Vec::len), Some(64));
         // A save is opened by game code plus maker code, so the serial is the pair.
         assert_eq!(bundle.parts[0].game.as_ref().unwrap().serial.as_deref(), Some("GAFE01"));
@@ -372,7 +375,7 @@ mod tests {
         let card = card_with(64, &[("\0\0\0\0\0\0", "nameless", 1), ("GAFE01", "super_mario_sunshine", 1)]);
         let bundle = read(&card, &CardOptions::default()).expect("reads");
 
-        assert_eq!(bundle.parts[0].path.as_deref(), Some("nameless"));
+        assert_eq!(bundle.parts[0].path.as_ref().map(ToString::to_string).as_deref(), Some("nameless"));
         assert_eq!(bundle.parts[0].game, None);
         assert_eq!(bundle.parts[1].game.as_ref().unwrap().serial.as_deref(), Some("GAFE01"));
         bundle.to_vec().expect("encodes");
@@ -384,8 +387,9 @@ mod tests {
     fn a_save_whose_name_is_no_path_goes_without_one() {
         let card = card_with(64, &[("GAFE01", "..", 1), ("GAFE01", "/root", 1), ("GM4E01", "PSO_SYSTEM", 1)]);
         let bundle = read(&card, &CardOptions::default()).expect("reads");
-        let paths: Vec<Option<&str>> = bundle.parts.iter().map(|part| part.path.as_deref()).collect();
-        assert_eq!(paths, [None, None, Some("PSO_SYSTEM")]);
+        let paths: Vec<Option<String>> =
+            bundle.parts.iter().map(|part| part.path.as_ref().map(ToString::to_string)).collect();
+        assert_eq!(paths, [None, None, Some("PSO_SYSTEM".to_owned())]);
         bundle.to_vec().expect("encodes");
         assert_eq!(write(&bundle).expect("writes"), card, "and comes back from its entries");
     }
@@ -513,7 +517,7 @@ mod tests {
             one_saves::Extensions::new(),
         )
         .expect("a part")
-        .path("sunshine");
+        .path(one_saves::Path::name("sunshine").unwrap());
 
         let error = write(&bundle).expect_err("no codes to write");
         assert!(matches!(&error, Error::NotConvertible(why) if why.contains("ASCII")), "{error:?}");

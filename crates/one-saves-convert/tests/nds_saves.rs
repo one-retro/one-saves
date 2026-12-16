@@ -112,7 +112,9 @@ fn without_the_game_only_a_file_kept_at_the_chip_s_length_says_the_chip() {
             // DeSmuME's 256 KiB could be 2 Mbit flash, and SkyEmu's 8 MiB anything: the file goes as
             // it came, for a consumer who knows the game to read.
             let part = &read.bundle.parts[0];
-            assert_eq!((&part.kind, part.path.as_deref()), (&PartKind::Aux, Some("save")), "{core}");
+            let filename = part.filename.as_ref().map(ToString::to_string);
+            assert_eq!((&part.kind, filename.as_deref()), (&PartKind::Aux, Some("save")), "{core}");
+            assert_eq!(part.path, None, "{core}: the file's name is no place in a container");
             assert_eq!(part.payload, original, "{core}");
             read.bundle.validate().unwrap_or_else(|e| panic!("{core}: {e}"));
         }

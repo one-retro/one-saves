@@ -14,7 +14,7 @@ card.mcr -> card.1saves (PS1 memory card, 2 save(s), 58034 bytes)
 
 $ 1saves inspect card.1saves
 card.1saves
-  58034 bytes, spec version 0.12
+  58034 bytes, spec version 0.13
   shape        card
   system       psx (PlayStation)
   card         ps1-mc, capacity 131072 bytes
@@ -46,6 +46,9 @@ Two saves of one game share a product code and are told apart by the rest.
 Beneath each part line is everything else the part says: here the card's own directory entry,
 elsewhere its producer where that differs from the bundle's, its extension keys, a binding. A save
 on a card is a bundle of its own, so beneath that comes the bundle it holds, listed the same way.
+After the parts comes the archive map, where a bundle has one. It lists when the save was played
+and captured, the files it came in, the object it was read from and who is credited. Last come the
+files kept with it, each by name, type and size.
 
 ## The crates
 
@@ -353,9 +356,10 @@ save moving:
   of its own and appends 122 bytes, and keeps a 1 Mbit EEPROM as 256 KiB; SkyEmu pads every chip
   to 8 MiB with 0x00. A DS save names no chip, so its length has to be right, and only the game
   says it for those two: pass `--rom`, or the game's code with `--nds-game AMCE`. Without either, a
-  file whose length says nothing goes into the bundle as it came, as an `aux` part, rather than as
-  a save of the wrong chip. That includes a dump from a tool `--from` does not name whose upper half
-  is erased or repeats its lower, which a chip half its length makes too.
+  file whose length says nothing goes into the bundle as it came, as an `aux` part whose `filename`
+  is the file's name, rather than as a save of the wrong chip. That includes a dump from a tool
+  `--from` does not name whose upper half is erased or repeats its lower, which a chip half its
+  length makes too.
 - **Game Boy MBC7.** Kirby Tilt 'n' Tumble and Command Master keep their saves in a serial EEPROM of
   16-bit words, which the chip shifts out most significant bit first. mGBA, the MiSTer and Pocket
   cores and a GBxCart RW keep each word in that order; SameBoy, Gearboy and Epilogue's GB Operator
@@ -388,8 +392,8 @@ original file again puts it right.
 
 ## Conformance
 
-`one-saves` passes the [conformance corpus][corpus] published alongside the specification: all 57
-valid cases, all 8 round-trip ones and all 160 invalid ones, vendored under
+`one-saves` passes the [conformance corpus][corpus] published alongside the specification: all 79
+valid cases, all 18 round-trip ones and all 245 invalid ones, vendored under
 [`crates/one-saves/tests/conformance/`](crates/one-saves/tests/conformance).
 
 A green corpus run is deliberately not full coverage, and its README says so. The four properties
@@ -453,7 +457,7 @@ is what CI checks. Nothing at build time needs either form.
 
 ## Status
 
-Tracking version 0.12 of the specification, which is **not yet stabilized**. Until the spec reaches
+Tracking version 0.13 of the specification, which is **not yet stabilized**. Until the spec reaches
 1.0, breaking changes happen in place under the same bundle tag.
 
 ## License

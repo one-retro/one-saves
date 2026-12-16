@@ -718,12 +718,12 @@ mod tests {
     #[cfg(feature = "states")]
     #[test]
     fn the_file_says_what_it_recorded_of_the_state_and_the_caller_fills_the_rest() {
-        use std::collections::BTreeMap;
+        use one_saves::{FirmwareFile, Name, Origin, Path, Recorded, TakenWith};
 
-        use one_saves::{Name, Origin, Recorded, TakenWith};
-
-        let bios =
-            BTreeMap::from([("scph5501.bin".to_owned(), vec![one_saves::HashValue::sha256_of(b"BIOS")])]);
+        let bios = vec![
+            FirmwareFile::new(Path::name("scph5501.bin").unwrap())
+                .hash(one_saves::HashValue::sha256_of(b"BIOS")),
+        ];
         let options = StateOptions {
             source: Some(
                 Source::default()

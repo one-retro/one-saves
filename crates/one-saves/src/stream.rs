@@ -14,9 +14,10 @@
 //!
 //! # Why the format allows it
 //!
-//! A bundle is `tag(1SAV) [header, parts]`, so the header is whole before the first part begins.
+//! A bundle is `tag(1SAV) [header, parts, archive?]`, so the header is whole before the first part
+//! begins, and every part is whole before the archive map begins.
 //! Inside a part's map the keys are sorted bytewise on their encodings, which puts every unsigned
-//! integer key ahead of `payload` at `-1`: `id` at 0 through `binding` at 13, and any a later
+//! integer key ahead of `payload` at `-1`: `id` at 0 through `requested` at 19, and any a later
 //! version assigns. So a part's `kind`, `role` and `sha256` are all in hand before the first byte
 //! of its payload, and so is the payload's length, from its head. What can follow the payload is a negative key a later
 //! version assigns and the producer's own text keys. That is why a part's extension keys arrive in
@@ -76,7 +77,12 @@
 //!    3. [`PartEnd`](Event::PartEnd), carrying a [`PartTail`]: the extension keys and any later
 //!       version's negative keys, which follow the payload. By then the payload has been hashed and
 //!       matched its `sha256`.
-//! 3. Then no further event, and [`finish`](Reader::finish) returns [`Done`], with the bundle's
+//! 3. [`Archive`](Event::Archive), once, where the bundle carries an archive map. It comes whole,
+//!    attachments and all, since nothing in it can be judged before its end.
+//! 4. [`Unknown`](Event::Unknown), once for each element a later version put after the archive map,
+//!    as the CBOR it is. Only a [`Decoder`](Strictness::Decoder) reader hands one over: a
+//!    [`Schema`](Strictness::Schema) reader refuses it.
+//! 5. Then no further event, and [`finish`](Reader::finish) returns [`Done`], with the bundle's
 //!    content hash.
 //!
 //! An error ends it at any point: the reader returns it from every call after, and takes nothing
@@ -97,14 +103,16 @@
 //!
 //! | When | What |
 //! | --- | --- |
-//! | each byte | Deterministic encoding, as `dcbor` holds [`from_slice`](crate::Bundle::from_slice) to it: shortest heads, definite lengths, the simple values and floats it admits, sorted keys and no duplicates. The bundle tag, a two-element envelope. Nesting no deeper than [`from_slice`](crate::Bundle::from_slice) reads ([`TooDeep`](ErrorKind::TooDeep)), counted on an explicit stack, never by recursion. |
+//! | each byte | Deterministic encoding, as `dcbor` holds [`from_slice`](crate::Bundle::from_slice) to it: shortest heads, definite lengths, the simple values and floats it admits, sorted keys and no duplicates. The bundle tag, an envelope of at least two elements. Nesting no deeper than [`from_slice`](crate::Bundle::from_slice) reads ([`TooDeep`](ErrorKind::TooDeep)), counted on an explicit stack, never by recursion. |
 //! | the header's last byte | The header decoded, and everything [`validate`](crate::Bundle::validate) says about a header on its own: what its shape admits, `game`, `source`, `taken_with`, that no `x.1sav.n64` sits in it, a card's `system_area`. The header is not handed over until the parts array's head follows it, a byte or so later. |
 //! | the parts array's head | It holds at least one part, no more than [`Limits::parts`], and no more than one in a screenshot. |
-//! | a payload's head | The part's keys decoded, and every rule about one part that does not need its bytes: ascending `id`s, what the shape admits, no two parts at one address, a device's roles, a card's one socket, a `system` file after its directory, a card's `dirent` lengths and save names, which keys each kind carries, `game`, `source`, `bound_to`, one N64 cartridge, a 64DD disk's area and its length. Its length against [`Limits::part_size`]. A part these refuse is refused here where nothing follows the payload in its map, and at the map's end where something does (see below). |
+//! | a payload's head | The part's keys decoded, and every rule about one part that does not need its bytes: ascending `id`s, what the shape admits, no two parts at one address, a device's roles, a card's one socket, a `system` file after its directory, a card's `dirent` lengths and save names, which keys each kind carries, `game`, `source`, `bound_to`, one N64 cartridge, a 64DD disk's area and its length. An `excerpt`'s place among the ones before it: in a state whose game has `rom_hashes`, in order, overlapping and continuing none, all of them within 16 KiB. Its length against [`Limits::part_size`]. A part these refuse is refused here where nothing follows the payload in its map, and at the map's end where something does (see below). |
 //! | each payload byte | A nested bundle read as it arrives, by a reader of its own (see below). |
 //! | the payload's last byte | Its SHA-256 against `sha256`. A nested bundle complete, and its hash. |
 //! | the part map's last byte | The extension keys after the payload: `x.1sav.n64` on an N64 cartridge's part, naming a chip as long as the payload, and nowhere else. |
-//! | the parts array's last byte | A state holds a `state` part. Every rule has now run. |
+//! | the parts array's last byte | A state holds a `state` part. Where the envelope ends here, every rule has now run. |
+//! | the archive map's last byte | The archive map decoded and checked: its dates, its files and the parts and attachments they name, the item's images, its relations and attachments in order. Every bundle held repeats its `restricted_until`, at the least. Not `null` where nothing follows it. |
+//! | each later element's last byte | Decoded as CBOR and kept, at [`Decoder`](Strictness::Decoder), or refused, at [`Schema`](Strictness::Schema); `null` refused as the envelope's last. Every rule has now run. |
 //! | [`finish`](Reader::finish) | Nothing follows the bundle, and nothing of it is missing. |
 //!
 //! ## Nested bundles
@@ -155,12 +163,13 @@
 //!
 //! # Limits
 //!
-//! The four [`Limits`] bound what an attacker can make the reader hold. Each length or count is
+//! The five [`Limits`] bound what an attacker can make the reader hold. Each length or count is
 //! judged when it is read, before any of what it announces: a payload whose head declares more
 //! than [`part_size`](Limits::part_size) is refused there, without a byte of it having arrived. A
 //! string in the header that would take the header past
 //! [`header_bytes`](Limits::header_bytes) is refused at its head, and so is a map or an array that
-//! declares more items than the bytes left could hold.
+//! declares more items than the bytes left could hold. The same holds for the archive map and the
+//! elements after it, against [`archive_bytes`](Limits::archive_bytes), which they share.
 //!
 //! A limit is the caller's, not the specification's, so a bundle refused for one may still be well
 //! formed; [`OverLimit`](ErrorKind::OverLimit) says which limit, and the path says where.
@@ -174,13 +183,17 @@
 //!   hand them over: a small multiple of [`part_metadata_bytes`](Limits::part_metadata_bytes),
 //!   since their bytes are kept beside their decoding until the payload's head;
 //! - one entry per part gone by, for the rules that compare parts: an `id`, an address (`role`,
-//!   `path` of at most 512 bytes, `slot`), and a `system` part's path, so a few hundred bytes times
+//!   `path` of at most 512 bytes, `slot`), a `system` part's path, a nested bundle's
+//!   `restricted_until`, and an `excerpt`'s run of the ROM, so a few hundred bytes times
 //!   [`parts`](Limits::parts);
+//! - the archive map, or an element after it, until [`Archive`](Event::Archive) or
+//!   [`Unknown`](Event::Unknown) hands it over: [`archive_bytes`](Limits::archive_bytes), and its
+//!   decoding beside it, since it is judged whole;
 //! - for a nested bundle, the same again for the reader that reads it. Nesting is bounded by the
 //!   shapes rather than by a counter: a card holds saves, a device holds cards, a collection holds
 //!   devices, and a save holds no bundle, so there are at most three of them.
 //!
-//! A payload is never held at all.
+//! A payload is never held at all. An attachment is not a payload: it is part of the archive map.
 //!
 //! # Threads
 //!
@@ -205,12 +218,14 @@ use std::ops::Range;
 use dcbor::prelude::*;
 use sha2::{Digest, Sha256};
 
-use crate::codec::{self, Fields, MAX_NESTING, Strictness};
+use crate::archive::Archive;
+use crate::codec::{self, ARCHIVE, Fields, MAX_NESTING, Strictness};
 use crate::error::{Error, ErrorKind};
 use crate::extension::Extensions;
 use crate::hash::HashValue;
 use crate::model::{Aspect, BoundTo, Game, Header, Part, PartKind, Source, UnknownKeys};
 use crate::name::Slug;
+use crate::path::Path;
 use crate::shape::Shape;
 use crate::validate::{self, Checker};
 
@@ -227,7 +242,8 @@ use crate::validate::{self, Checker};
 ///     .header_bytes(64 << 10)
 ///     .parts(64)
 ///     .part_size(64 << 20)
-///     .part_metadata_bytes(64 << 10);
+///     .part_metadata_bytes(64 << 10)
+///     .archive_bytes(16 << 20);
 /// ```
 ///
 /// Every limit applies at every depth: a nested bundle is held to the same ones as the bundle
@@ -244,6 +260,9 @@ pub struct Limits {
     /// The most bytes a part's map may take besides its payload's bytes: its keys, their values,
     /// and the payload's head.
     pub part_metadata_bytes: u64,
+    /// The most bytes the elements after the parts may take together: the archive map, its
+    /// attachments' bytes among them, and any element a later version adds.
+    pub archive_bytes: u64,
 }
 
 impl Limits {
@@ -257,6 +276,7 @@ impl Limits {
         parts: u64::MAX,
         part_size: u64::MAX,
         part_metadata_bytes: u64::MAX,
+        archive_bytes: u64::MAX,
     };
 
     /// Sets the most bytes the header may take.
@@ -286,6 +306,13 @@ impl Limits {
         self.part_metadata_bytes = max;
         self
     }
+
+    /// Sets the most bytes the elements after the parts may take together.
+    #[must_use]
+    pub const fn archive_bytes(mut self, max: u64) -> Self {
+        self.archive_bytes = max;
+        self
+    }
 }
 
 /// Which of the [`Limits`] a bundle went past.
@@ -300,6 +327,8 @@ pub enum Limit {
     PartSize,
     /// [`Limits::part_metadata_bytes`].
     PartMetadataBytes,
+    /// [`Limits::archive_bytes`].
+    ArchiveBytes,
 }
 
 impl Limit {
@@ -312,6 +341,9 @@ impl Limit {
             Limit::PartMetadataBytes => {
                 format!("runs past the {max} bytes the reader takes for a part's keys")
             }
+            Limit::ArchiveBytes => {
+                format!("runs past the {max} bytes the reader takes for what follows the parts")
+            }
         }
     }
 }
@@ -323,6 +355,7 @@ impl std::fmt::Display for Limit {
             Limit::Parts => "parts",
             Limit::PartSize => "part size",
             Limit::PartMetadataBytes => "part metadata bytes",
+            Limit::ArchiveBytes => "archive bytes",
         })
     }
 }
@@ -352,6 +385,12 @@ pub enum Event<'a> {
     Data(&'a [u8]),
     /// The keys after the current part's payload, which has been hashed and matched its `sha256`.
     PartEnd(PartTail),
+    /// The archive map, after the last part, decoded and checked against the parts.
+    Archive(Box<Archive>),
+    /// An element a later version added to the top-level array after the archive map, as it came.
+    ///
+    /// Only a [`Strictness::Decoder`] reader hands one over; the schema refuses it.
+    Unknown(CBOR),
 }
 
 /// Everything a part says ahead of its payload.
@@ -370,7 +409,7 @@ pub struct PartHead {
     /// See [`Part::role`].
     pub role: Option<Slug>,
     /// See [`Part::path`].
-    pub path: Option<String>,
+    pub path: Option<Path>,
     /// See [`Part::slot`].
     pub slot: Option<u64>,
     /// See [`Part::dirent`].
@@ -392,6 +431,14 @@ pub struct PartHead {
     pub bound_to: Option<BoundTo>,
     /// See [`Part::aspect`].
     pub aspect: Option<Aspect>,
+    /// See [`Part::filename`].
+    pub filename: Option<Path>,
+    /// See [`Part::offset`].
+    pub offset: Option<u64>,
+    /// See [`Part::address`].
+    pub address: Option<u64>,
+    /// See [`Part::requested`].
+    pub requested: Option<u64>,
     /// How many bytes the payload comes to, which is what the [`Data`](Event::Data) that follow add
     /// up to.
     pub size: u64,
@@ -420,6 +467,10 @@ impl PartHead {
             binding,
             bound_to,
             aspect,
+            filename,
+            offset,
+            address,
+            requested,
             ..
         } = part;
         PartHead {
@@ -438,6 +489,10 @@ impl PartHead {
             binding,
             bound_to,
             aspect,
+            filename,
+            offset,
+            address,
+            requested,
             size: 0,
             unknown: UnknownKeys::new(),
             keys_after_payload: 0,
@@ -464,6 +519,10 @@ impl PartHead {
             binding: self.binding,
             bound_to: self.bound_to,
             aspect: self.aspect,
+            filename: self.filename,
+            offset: self.offset,
+            address: self.address,
+            requested: self.requested,
             payload,
             extensions: tail.extensions,
             unknown,
@@ -520,8 +579,13 @@ pub struct Reader {
     checker: Option<Checker>,
     /// The header, between its map's end and the parts array's head.
     header: Option<Header>,
+    /// How many elements the top-level array declares: the header, the parts, and those after.
+    elements: u64,
     /// How many parts the bundle declares.
     parts: u64,
+    /// The bundle's own `restricted_until`, once its archive map has been read, which the bundle
+    /// holding it checks.
+    restricted_until: Option<i64>,
     /// The part being read.
     index: u64,
     part: Option<Box<PartState>>,
@@ -583,6 +647,8 @@ enum Stage {
     PayloadEnd,
     /// A part's map, read to its end.
     PartEnd,
+    /// An element after the parts, buffered whole: the archive map, or one a later version added.
+    Element { index: u64, item: Item, budget: Budget },
     /// The bundle, read to its end.
     Trailing,
     /// Between steps, or after a failure.
@@ -645,6 +711,8 @@ enum Progress {
     PartEnd(PartTail),
     /// Payload bytes, at this range of the input.
     Data(Range<usize>),
+    Archive(Box<Archive>),
+    Unknown(CBOR),
 }
 
 impl Reader {
@@ -666,7 +734,9 @@ impl Reader {
             position: 0,
             checker: None,
             header: None,
+            elements: 0,
             parts: 0,
+            restricted_until: None,
             index: 0,
             part: None,
             hashes: Some(Sha256::new()),
@@ -708,6 +778,8 @@ impl Reader {
             Progress::PartStart(head) => Some(Event::PartStart(head)),
             Progress::PartEnd(tail) => Some(Event::PartEnd(tail)),
             Progress::Data(range) => Some(Event::Data(&input[range])),
+            Progress::Archive(archive) => Some(Event::Archive(archive)),
+            Progress::Unknown(value) => Some(Event::Unknown(value)),
         };
         Ok(Step { consumed, event })
     }
@@ -818,12 +890,10 @@ impl Reader {
 
             Stage::Envelope => {
                 let Some((head, raw)) = self.head.read(input, at)? else { return want(Stage::Envelope) };
-                if head.major != 4 || head.argument != 2 {
-                    return Err(Fault::decode(Error::at(
-                        "",
-                        ErrorKind::Type { expected: "a two-element array" },
-                    )));
+                if head.major != 4 || head.argument < 2 {
+                    return Err(Fault::decode(Error::at("", ErrorKind::Type { expected: codec::ENVELOPE })));
                 }
+                self.elements = head.argument;
                 self.digest(raw.as_slice());
                 let item =
                     Item::new(2, Some((5, Error::at("header", ErrorKind::Type { expected: "a map" }))));
@@ -1001,6 +1071,9 @@ impl Reader {
                 let Some(payload) = part.payload.as_mut() else { return Err(Fault::lost()) };
                 if let Some(mut child) = payload.child.take() {
                     child.end().map_err(|fault| fault.nested_in(&part.path))?;
+                    if let Some(checker) = &mut self.checker {
+                        checker.held(self.index, child.restricted_until);
+                    }
                 }
                 if let Some(hasher) = payload.hasher.take()
                     && HashValue::sha256_from(hasher) != payload.sha256
@@ -1049,13 +1122,43 @@ impl Reader {
                     if let Some(checker) = &self.checker {
                         checker.finish().map_err(Fault::validate)?;
                     }
-                    Stage::Trailing
+                    self.after_parts()?
                 } else {
                     Stage::PartMap
                 };
                 let progress =
                     self.nested.is_none().then_some(Progress::PartEnd(PartTail { extensions, unknown }));
                 Ok((next, progress))
+            }
+
+            Stage::Element { index, mut item, mut budget } => {
+                if !item.feed(input, at, &mut budget)? {
+                    return want(Stage::Element { index, item, budget });
+                }
+                self.digest(&item.bytes);
+                let element = codec::decode_cbor(&item.bytes).map_err(Fault::cbor)?;
+                let last = index + 1 == self.elements;
+                let progress = if index == ARCHIVE as u64 {
+                    let archive = codec::decode_archive_element(&element, last, self.strictness)
+                        .map_err(Fault::decode)?;
+                    if let Some(checker) = &self.checker {
+                        checker.archive(archive.as_ref()).map_err(Fault::validate)?;
+                    }
+                    self.restricted_until = archive.as_ref().and_then(Archive::restricted_until);
+                    archive.map(|archive| Progress::Archive(Box::new(archive)))
+                } else {
+                    let index = usize::try_from(index).unwrap_or(usize::MAX);
+                    let value = codec::decode_later_element(&element, index, last, self.strictness)
+                        .map_err(Fault::decode)?;
+                    Some(Progress::Unknown(value))
+                };
+                let next = if last {
+                    Stage::Trailing
+                } else {
+                    budget.path = String::new();
+                    Stage::Element { index: index + 1, item: Item::new(2, None), budget }
+                };
+                Ok((next, progress.filter(|_| self.nested.is_none())))
             }
 
             Stage::Trailing => {
@@ -1072,6 +1175,19 @@ impl Reader {
 
             Stage::Taken => Err(Fault::lost()),
         }
+    }
+
+    /// Where the reader goes once the last part has ended: on to the archive map and the elements
+    /// after it, or to the end, with the archive map's absence checked.
+    fn after_parts(&mut self) -> Result<Stage, Fault> {
+        if self.elements > ARCHIVE as u64 {
+            let budget = Budget::new(self.limits.archive_bytes, Limit::ArchiveBytes, "archive".to_owned());
+            return Ok(Stage::Element { index: ARCHIVE as u64, item: Item::new(2, None), budget });
+        }
+        if let Some(checker) = &self.checker {
+            checker.archive(None).map_err(Fault::validate)?;
+        }
+        Ok(Stage::Trailing)
     }
 
     /// Judges a part at its payload's head, and readies what reads and checks the payload; or,

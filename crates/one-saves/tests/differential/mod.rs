@@ -20,8 +20,9 @@
 
 use std::ops::Range;
 
+use one_saves::dcbor::CBOR;
 use one_saves::stream::{Done, Event, Limits, PartHead, PartTail, Reader};
-use one_saves::{Bundle, Error, ErrorKind, HashValue, Header, PartKind, Strictness};
+use one_saves::{Archive, Bundle, Error, ErrorKind, HashValue, Header, PartKind, Strictness};
 
 /// An error as a comparison sees it: where, and what.
 pub type Fault = (String, ErrorKind);
@@ -46,6 +47,8 @@ pub fn reference(bytes: &[u8], strictness: Strictness) -> Result<Bundle, Fault> 
 pub struct Streamed {
     pub header: Header,
     pub parts: Vec<(PartHead, Vec<u8>, PartTail)>,
+    pub archive: Option<Archive>,
+    pub unknown: Vec<CBOR>,
     pub done: Done,
 }
 
@@ -65,6 +68,8 @@ pub fn stream(
     let mut header: Option<(Header, u64)> = None;
     let mut parts: Vec<(PartHead, Vec<u8>, PartTail)> = Vec::new();
     let mut current: Option<(PartHead, Vec<u8>)> = None;
+    let mut archive: Option<Archive> = None;
+    let mut unknown: Vec<CBOR> = Vec::new();
     let mut sizes = pieces.iter().cycle();
     let mut rest = bytes;
     while !rest.is_empty() {
@@ -108,6 +113,18 @@ pub fn stream(
                     );
                     parts.push((head, payload, tail));
                 }
+                Some(Event::Archive(read)) => {
+                    let count = header.as_ref().map_or(0, |(_, count)| *count);
+                    assert_eq!(parts.len() as u64, count, "the archive before the last part");
+                    assert!(current.is_none(), "the archive inside a part");
+                    assert!(archive.is_none() && unknown.is_empty(), "the archive after what follows it");
+                    archive = Some(*read);
+                }
+                Some(Event::Unknown(value)) => {
+                    let count = header.as_ref().map_or(0, |(_, count)| *count);
+                    assert_eq!(parts.len() as u64, count, "an element before the last part");
+                    unknown.push(value);
+                }
                 Some(other) => panic!("an event this test does not know: {other:?}"),
             }
         }
@@ -118,7 +135,7 @@ pub fn stream(
     assert_eq!(parts.len() as u64, count, "done short of the parts the header announced");
     // Asking again gives the same answer.
     assert_eq!(reader.finish().map_err(|e| fault(&e))?, done);
-    Ok(Streamed { header, parts, done })
+    Ok(Streamed { header, parts, archive, unknown, done })
 }
 
 /// The reader handed over what `from_slice` read, and hashed it as `Bundle` hashes it.
@@ -131,6 +148,8 @@ pub fn assert_same(name: &str, bundle: &Bundle, streamed: &Streamed, bytes: &[u8
         assert_eq!(head.size, part.payload.len() as u64, "{name}: part {} size", part.id);
         assert_eq!(data.as_slice(), part.payload.as_slice(), "{name}: part {} bytes", part.id);
     }
+    assert_eq!(streamed.archive, bundle.archive, "{name}: archive");
+    assert_eq!(streamed.unknown, bundle.unknown, "{name}: elements after the archive");
     assert_eq!(streamed.done.content_hash, HashValue::sha256_of(bytes), "{name}: content hash");
     assert_eq!(streamed.done.content_hash, bundle.content_hash().unwrap(), "{name}: content hash");
 }

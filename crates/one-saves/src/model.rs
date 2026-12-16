@@ -12,24 +12,27 @@
 //! not have chains the same as one it does:
 //!
 //! ```
-//! use one_saves::{Bundle, Game, Header, Part, PartKind, Shape};
+//! use one_saves::{Bundle, Game, Header, Part, PartKind, Path, Shape};
 //!
 //! let save = Bundle::new(Header::new(Shape::Save), vec![Part::new(0, *b"SAVE")]);
 //! let part = Part::new(0, save.to_vec()?)
 //!     .kind(PartKind::Bundle)
-//!     .path("BASLUS-00594")
+//!     .path(Path::name("BASLUS-00594").unwrap())
 //!     .game(Game::default().serial("SLUS-00594").title("Metal Gear Solid"));
 //! assert_eq!(part.game.as_ref().and_then(|game| game.serial.as_deref()), Some("SLUS-00594"));
 //! # Ok::<(), one_saves::Error>(())
 //! ```
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use dcbor::CBOR;
 
+use crate::archive::Archive;
 use crate::extension::{Extension, Extensions};
 use crate::hash::HashValue;
 use crate::name::{Name, ReverseDnsName, Slug};
+use crate::path::Path;
 use crate::shape::Shape;
 
 /// Integer keys this version does not define, preserved verbatim.
@@ -38,7 +41,63 @@ use crate::shape::Shape;
 /// ignores it and round-trips it unchanged rather than refusing the bundle.
 pub type UnknownKeys = BTreeMap<i64, CBOR>;
 
-/// A complete bundle: what it is, and the bytes.
+/// A list of slugs the specification owns, as an enum: one variant a value, and `Unknown` for a
+/// value a later minor version adds, which a decoder keeps.
+///
+/// Each gets `as_str`, `from_slug`, `is_known` and `Display`, as [`Origin`] has by hand.
+macro_rules! slug_list {
+    (
+        $(#[$meta:meta])*
+        pub enum $name:ident {
+            $( $(#[$variant_meta:meta])* $variant:ident => $text:literal, )+
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub enum $name {
+            $( $(#[$variant_meta])* $variant, )+
+            /// A value a later minor version added to the list, which a decoder keeps and writes
+            /// back as it came.
+            Unknown($crate::name::Slug),
+        }
+
+        impl $name {
+            /// The slug this value is written as.
+            #[must_use]
+            pub fn as_str(&self) -> &str {
+                match self {
+                    $( $name::$variant => $text, )+
+                    $name::Unknown(slug) => slug.as_str(),
+                }
+            }
+
+            /// The value a slug names, taking one this version does not list as `Unknown`.
+            #[must_use]
+            pub fn from_slug(slug: $crate::name::Slug) -> Self {
+                match slug.as_str() {
+                    $( $text => $name::$variant, )+
+                    _ => $name::Unknown(slug),
+                }
+            }
+
+            /// Whether this version lists the value.
+            #[must_use]
+            pub fn is_known(&self) -> bool {
+                !matches!(self, $name::Unknown(_))
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+    };
+}
+
+pub(crate) use slug_list;
+
+/// A complete bundle: what it is, the bytes, and what an archive records about them.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
 pub struct Bundle {
@@ -47,14 +106,77 @@ pub struct Bundle {
     pub header: Header,
     /// The bytes, as typed parts in ascending `id` order. Never empty.
     pub parts: Vec<Part>,
+    /// What an archive records about the bundle beyond its bytes: when and off what they were
+    /// read, who took part, whether anything altered them, its rights, and the files kept beside
+    /// it.
+    ///
+    /// The third element of the top-level array, after the parts, so a consumer restoring a save
+    /// reads the header and the parts and stops. Leaving it off a save, a state or a screenshot
+    /// gives the bundle as it was before anyone described it, with the content hash it had then.
+    pub archive: Option<Archive>,
+    /// Elements a later version adds to the top-level array after the archive, kept verbatim and
+    /// written back as they came.
+    ///
+    /// Where there is one and no archive, the archive's place is written as `null`. The last is
+    /// never `null`, since no bundle's array ends in one.
+    pub unknown: Vec<CBOR>,
 }
 
 impl Bundle {
     /// A bundle of this header and these parts.
     #[must_use]
     pub fn new(header: Header, parts: Vec<Part>) -> Self {
-        Bundle { header, parts }
+        Bundle { header, parts, archive: None, unknown: Vec::new() }
     }
+
+    /// Sets what an archive records about the bundle.
+    #[must_use]
+    pub fn archive(mut self, archive: impl Into<Option<Archive>>) -> Self {
+        self.archive = archive.into();
+        self
+    }
+
+    /// The state's [`excerpt`](PartKind::Excerpt) parts, in the order it holds them, which is
+    /// ascending by `offset` and then `address`.
+    pub fn excerpts(&self) -> impl Iterator<Item = &Part> {
+        self.parts.iter().filter(|part| part.kind == PartKind::Excerpt)
+    }
+
+    /// The byte of the ROM at `offset`, where an excerpt holds it.
+    ///
+    /// A byte no excerpt holds is unknown, never zero, so it is `None`. Look a byte up this way
+    /// where the excerpts carry no `address`; where they do, look it up by
+    /// [`rom_byte_at_address`](Bundle::rom_byte_at_address).
+    #[must_use]
+    pub fn rom_byte_at_offset(&self, offset: u64) -> Option<u8> {
+        self.excerpts().find_map(|part| byte_in(part, part.excerpt_offsets()?, offset))
+    }
+
+    /// The byte of the ROM the core read at `address` on its CPU's bus, where an excerpt holds it.
+    ///
+    /// A byte no excerpt holds is unknown, never zero, so it is `None`, and so is every byte of an
+    /// excerpt that names no address.
+    #[must_use]
+    pub fn rom_byte_at_address(&self, address: u64) -> Option<u8> {
+        self.excerpts().find_map(|part| byte_in(part, part.excerpt_addresses()?, address))
+    }
+
+    /// When the bundle may first be made public, where its archive map says.
+    ///
+    /// It binds everything the bundle holds as well, and each bundle inside carries its own, no
+    /// earlier.
+    #[must_use]
+    pub fn restricted_until(&self) -> Option<i64> {
+        self.archive.as_ref().and_then(Archive::restricted_until)
+    }
+}
+
+/// The byte of an excerpt's payload at `at`, where `span` says which the payload holds.
+fn byte_in(part: &Part, span: Range<u64>, at: u64) -> Option<u8> {
+    if !span.contains(&at) {
+        return None;
+    }
+    part.payload.get(usize::try_from(at - span.start).ok()?).copied()
 }
 
 /// Everything the bundle says about itself.
@@ -269,9 +391,11 @@ pub struct TakenWith {
     pub byte_order: Option<Recorded<ByteOrder>>,
     /// The host's word size, where the core's states depend on it.
     pub word_size: Option<Recorded<WordSize>>,
-    /// Each file the machine booted, keyed by the path the core loads it from, to its hash
-    /// values: at most one per algorithm, ascending by tag. Never empty when known.
-    pub firmware: Option<Recorded<BTreeMap<String, Vec<HashValue>>>>,
+    /// Each file the machine booted, in ascending order of the path the core loads it from, no
+    /// path twice. Never empty when known.
+    ///
+    /// Before 0.13 this was a map from the path, as text, to the hash values.
+    pub firmware: Option<Recorded<Vec<FirmwareFile>>>,
     /// The machine's language setting, as a BCP 47 tag in its canonical case: `ja`, `en-US`,
     /// `zh-Hans`.
     ///
@@ -318,9 +442,16 @@ impl TakenWith {
     }
 
     /// Sets the files the machine booted, or that they are not known.
+    ///
+    /// Known files are put in ascending order of path, which is the order the format writes them
+    /// in, so they can be given in whatever order a producer found them.
     #[must_use]
-    pub fn firmware(mut self, firmware: impl Into<Recorded<BTreeMap<String, Vec<HashValue>>>>) -> Self {
-        self.firmware = Some(firmware.into());
+    pub fn firmware(mut self, firmware: impl Into<Recorded<Vec<FirmwareFile>>>) -> Self {
+        let mut firmware = firmware.into();
+        if let Recorded::Known(files) = &mut firmware {
+            files.sort_by(|a, b| a.path.cmp(&b.path));
+        }
+        self.firmware = Some(firmware);
         self
     }
 
@@ -351,6 +482,40 @@ impl TakenWith {
         self.extensions.insert(value);
         self
     }
+}
+
+/// One file a machine booted: its path as the core loads it, and its hash values.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct FirmwareFile {
+    /// Key 0, the path the core loads the file from.
+    pub path: Path,
+    /// Key 1, the file's hash values: at most one per algorithm, ascending by tag. Never empty.
+    pub hashes: Vec<HashValue>,
+    /// Integer keys from a later minor version.
+    pub unknown: UnknownKeys,
+}
+
+impl FirmwareFile {
+    /// The file at `path`, with no hash value yet.
+    #[must_use]
+    pub fn new(path: Path) -> Self {
+        FirmwareFile { path, hashes: Vec::new(), unknown: UnknownKeys::new() }
+    }
+
+    /// Adds a hash value, replacing any of the same algorithm, keeping the list ascending by tag.
+    #[must_use]
+    pub fn hash(mut self, hash: HashValue) -> Self {
+        insert_hash(&mut self.hashes, hash);
+        self
+    }
+}
+
+/// Puts a hash value into one file's list, replacing any of its algorithm, ascending by tag.
+pub(crate) fn insert_hash(hashes: &mut Vec<HashValue>, hash: HashValue) {
+    hashes.retain(|existing| existing.algorithm() != hash.algorithm());
+    let at = hashes.partition_point(|existing| existing.tag() < hash.tag());
+    hashes.insert(at, hash);
 }
 
 /// An entry a producer knows, or knows applies without knowing its value.
@@ -456,6 +621,11 @@ pub struct Game {
     /// Distinct from the header's [`system`](Header::system), which says what will load the bytes.
     /// The two answer different questions even where they agree.
     pub system: Option<Slug>,
+    /// What the game's cartridge, card, disc or board is, read from its header or its hardware.
+    ///
+    /// Only a producer with the ROM, the disc or the hardware in hand can say; one that has only a
+    /// save leaves it out. Its version or region can tell apart two releases that share a serial.
+    pub medium: Option<Medium>,
     /// Extension keys, flat alongside the integer ones: a clue none of the fields above names,
     /// such as the revision byte a ROM header carries beside its serial.
     ///
@@ -478,6 +648,7 @@ impl Game {
             && self.serial.is_none()
             && self.title.is_none()
             && self.system.is_none()
+            && self.medium.is_none()
             && self.extensions.is_empty()
             && self.unknown.is_empty()
     }
@@ -495,9 +666,14 @@ impl Game {
     /// be added in whatever order a producer computed them.
     #[must_use]
     pub fn rom_hash(mut self, hash: HashValue) -> Self {
-        self.rom_hashes.retain(|existing| existing.algorithm() != hash.algorithm());
-        let at = self.rom_hashes.partition_point(|existing| existing.tag() < hash.tag());
-        self.rom_hashes.insert(at, hash);
+        insert_hash(&mut self.rom_hashes, hash);
+        self
+    }
+
+    /// Sets what the game's cartridge, card, disc or board is.
+    #[must_use]
+    pub fn medium(mut self, medium: impl Into<Option<Medium>>) -> Self {
+        self.medium = medium.into();
         self
     }
 
@@ -544,30 +720,223 @@ impl Game {
     }
 }
 
-/// A game's id in one catalog, in whichever form that catalog publishes.
+/// An entry's id in one catalog, in whichever form that catalog publishes.
+///
+/// A game's ids in [`Game::game_id`], and an archive's, an item's and a person's in theirs, are each
+/// a map from the catalog's reverse-DNS name to one of these.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GameId {
+pub enum CatalogId {
     /// An integer id.
     Uint(u64),
-    /// A string id.
+    /// A string id. Never empty.
     Text(String),
 }
 
-impl From<u64> for GameId {
+/// A game's id in one catalog. Before 0.13 only a game had one, under this name.
+pub type GameId = CatalogId;
+
+impl From<u64> for CatalogId {
     fn from(id: u64) -> Self {
-        GameId::Uint(id)
+        CatalogId::Uint(id)
     }
 }
 
-impl From<String> for GameId {
+impl From<String> for CatalogId {
     fn from(id: String) -> Self {
-        GameId::Text(id)
+        CatalogId::Text(id)
     }
 }
 
-impl From<&str> for GameId {
+impl From<&str> for CatalogId {
     fn from(id: &str) -> Self {
-        GameId::Text(id.to_owned())
+        CatalogId::Text(id.to_owned())
+    }
+}
+
+impl std::fmt::Display for CatalogId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CatalogId::Uint(id) => write!(f, "{id}"),
+            CatalogId::Text(id) => f.write_str(id),
+        }
+    }
+}
+
+/// What a game's cartridge, card, disc or board is: what its header says, parsed into values, and
+/// what its hardware is.
+///
+/// [`kind`](Medium::kind) names which kind of medium it is, and so which page of the Media
+/// specification defines its keys from 8 up. Keys 1 and 2, [`save`](Medium::save) and
+/// [`clock`](Medium::clock), mean the same in every kind, so a consumer reads them without knowing
+/// the kind. This crate reads those three and keeps the kind's own keys as they came: the format's
+/// schema leaves them to each kind's, and a bundle whose kind's keys break their page is not
+/// malformed.
+///
+/// It describes the release as it was made: never one copy of it, a file holding it, or the
+/// console.
+///
+/// ```
+/// use one_saves::{Medium, Memory, MemoryType, Slug};
+///
+/// // The North American Pokemon Crystal: an MBC3 with a clock, and 32 KiB of RAM a battery keeps.
+/// let crystal = Medium::new(Slug::parse("gb").unwrap())
+///     .memory(Memory::new(MemoryType::Sram, 32_768))
+///     .clock(Slug::parse("mbc3").unwrap())
+///     .kind_key(8, "PM_CRYSTAL");
+/// assert_eq!(crystal.save.as_ref().map(Vec::len), Some(1));
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Medium {
+    /// Key 0, which kind of medium this is: a slug the Media page lists, `nes`, `gb`, `saturn`.
+    ///
+    /// A kind grows by a PR, as a registry slug does, so one this crate has not heard of is kept
+    /// like any other.
+    pub kind: Slug,
+    /// Key 1, the memory the medium keeps a save in, one entry per chip, in the order the kind's
+    /// page gives.
+    ///
+    /// Empty says the medium keeps no save, and `None` says nothing either way.
+    pub save: Option<Vec<Memory>>,
+    /// Key 2, the medium's own real-time clock, named as the `x.1sav.rtc` family names its chip
+    /// key (`mbc3` for `x.1sav.rtc.mbc3`), or by a slug the kind's page gives.
+    pub clock: Option<Slug>,
+    /// The kind's own keys, from 8 up, as they came: what each means is the kind's page's.
+    pub kind_keys: BTreeMap<u64, CBOR>,
+    /// Extension keys, flat alongside the integer ones.
+    pub extensions: Extensions,
+    /// Integer keys from a later minor version: 3 to 7, which are kept for keys every kind will
+    /// share, and any negative one.
+    pub unknown: UnknownKeys,
+}
+
+impl Medium {
+    /// The first key a kind numbers its own from.
+    pub const FIRST_KIND_KEY: u64 = 8;
+
+    /// A medium of this kind, saying nothing else.
+    #[must_use]
+    pub fn new(kind: Slug) -> Self {
+        Medium {
+            kind,
+            save: None,
+            clock: None,
+            kind_keys: BTreeMap::new(),
+            extensions: Extensions::new(),
+            unknown: UnknownKeys::new(),
+        }
+    }
+
+    /// Sets the memory the medium keeps a save in. An empty list says it keeps none.
+    #[must_use]
+    pub fn save(mut self, save: impl Into<Option<Vec<Memory>>>) -> Self {
+        self.save = save.into();
+        self
+    }
+
+    /// Adds one chip the medium keeps a save in, after any already there.
+    #[must_use]
+    pub fn memory(mut self, memory: Memory) -> Self {
+        self.save.get_or_insert_with(Vec::new).push(memory);
+        self
+    }
+
+    /// Sets the medium's own real-time clock.
+    #[must_use]
+    pub fn clock(mut self, clock: impl Into<Option<Slug>>) -> Self {
+        self.clock = clock.into();
+        self
+    }
+
+    /// Puts a value under one of the kind's own keys, which run from 8 up.
+    ///
+    /// A key below 8 is the format's, and [`validate`](Bundle::validate) refuses one here.
+    #[must_use]
+    pub fn kind_key(mut self, key: u64, value: impl Into<CBOR>) -> Self {
+        self.kind_keys.insert(key, value.into());
+        self
+    }
+
+    /// Puts an extension value under its key.
+    #[must_use]
+    pub fn extension<T: Extension>(mut self, value: T) -> Self {
+        self.extensions.insert(value);
+        self
+    }
+}
+
+/// One chip a medium keeps a save in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Memory {
+    /// Key 0, what kind of memory the chip is. The specification calls it `type`.
+    pub memory_type: MemoryType,
+    /// Key 1, the chip's capacity in bytes, never zero. A memory of 4-bit cells counts each cell
+    /// as one, so an MBC2's 512 cells are 512.
+    ///
+    /// The chip's, not the save's: a save part's payload holds what was in it, laid out as the
+    /// part says, and need not match it byte for byte.
+    pub size: u64,
+    /// Key 2, the chip's part number, as its maker prints it: `24C02`, `93C46`, `MX29L010`.
+    pub part: Option<String>,
+    /// Key 3, the bits in one cell, 4, 8 or 16, where the chip has a choice of them or it is not
+    /// 8. Absent for the usual 8.
+    pub width: Option<u8>,
+    /// Key 4, the last segment of the `path` of the save part holding the chip's contents, where a
+    /// save is one part per chip.
+    pub name: Option<String>,
+    /// Integer keys from a later minor version.
+    pub unknown: UnknownKeys,
+}
+
+impl Memory {
+    /// The widths a cell may have, in bits.
+    pub const WIDTHS: [u8; 3] = [4, 8, 16];
+
+    /// A chip of this kind and capacity in bytes.
+    #[must_use]
+    pub fn new(memory_type: MemoryType, size: u64) -> Self {
+        Memory { memory_type, size, part: None, width: None, name: None, unknown: UnknownKeys::new() }
+    }
+
+    /// Sets the chip's part number.
+    #[must_use]
+    pub fn part(mut self, part: impl Into<String>) -> Self {
+        self.part = Some(part.into());
+        self
+    }
+
+    /// Sets the bits in one cell.
+    #[must_use]
+    pub fn width(mut self, width: impl Into<Option<u8>>) -> Self {
+        self.width = width.into();
+        self
+    }
+
+    /// Sets the name the save part holding the chip's contents ends its `path` with.
+    #[must_use]
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+}
+
+slug_list! {
+    /// What kind of memory a chip a save is kept in is.
+    ///
+    /// Spec-owned: a later minor version can add one, which is what `Unknown` holds.
+    pub enum MemoryType {
+        /// Static RAM a battery keeps. RAM with no battery keeps no save, and is no entry.
+        Sram => "sram",
+        /// Ferroelectric RAM, which needs no battery.
+        Fram => "fram",
+        /// An EEPROM, serial or parallel.
+        Eeprom => "eeprom",
+        /// Flash memory. Where the game runs from the same chip and saves into it, as a Neo Geo
+        /// Pocket cartridge does, the entry is that chip, at its full size.
+        Flash => "flash",
+        /// NAND flash, as on some DS cards.
+        Nand => "nand",
     }
 }
 
@@ -780,6 +1149,14 @@ pub enum PartKind {
     /// [screenshot](crate::Shape::Screenshot). `content_type` is required, and the part takes no
     /// addressing at all.
     Screenshot,
+    /// A few bytes of the ROM a state was taken against, which the core read and did not keep.
+    ///
+    /// Only in a [state](crate::Shape::State), so a consumer with the state and no ROM can still
+    /// draw what it shows. It takes [`offset`](Part::offset), which it requires,
+    /// [`address`](Part::address) and [`requested`](Part::requested), and no other optional key: its
+    /// ROM is the one the header's `game` hashes, and its bytes have no media type. Build one with
+    /// [`Part::excerpt`].
+    Excerpt,
     /// A complete memory-card image, kept whole instead of split into its saves.
     CardImage,
     /// The payload is itself a complete bundle. This is how a card holds its saves.
@@ -802,12 +1179,13 @@ pub enum PartKind {
 }
 
 impl PartKind {
-    /// The kind a name denotes, mapping the six the spec writes and keeping anything else.
+    /// The kind a name denotes, mapping the seven the spec writes and keeping anything else.
     #[must_use]
     pub fn from_name(name: Name) -> Self {
         match name.as_str() {
             "state" => PartKind::State,
             "screenshot" => PartKind::Screenshot,
+            "excerpt" => PartKind::Excerpt,
             "card-image" => PartKind::CardImage,
             "bundle" => PartKind::Bundle,
             "system" => PartKind::System,
@@ -823,6 +1201,7 @@ impl PartKind {
             PartKind::Save => None,
             PartKind::State => Some("state"),
             PartKind::Screenshot => Some("screenshot"),
+            PartKind::Excerpt => Some("excerpt"),
             PartKind::CardImage => Some("card-image"),
             PartKind::Bundle => Some("bundle"),
             PartKind::System => Some("system"),
@@ -860,9 +1239,9 @@ pub struct Part {
     pub role: Option<Slug>,
     /// Where these bytes sat in the container they came from, as a relative path.
     ///
-    /// On a card's `bundle` part this is the name the card's directory holds for that save,
-    /// which is what tells two saves of one game apart.
-    pub path: Option<String>,
+    /// On a card's `bundle` part this is the name the card's directory holds for that save, as the
+    /// path's one segment, which is what tells two saves of one game apart.
+    pub path: Option<Path>,
     /// The index this part occupied in whatever container it came out of.
     ///
     /// Display order, not an address. A writer that packs the parts into different slots has not
@@ -901,6 +1280,27 @@ pub struct Part {
     /// The image keeps its own pixels: a SNES frame is 256 by 224 and showed at 4:3, so its part
     /// holds the 256 by 224 image and `[4, 3]`. Absent means the producer does not know.
     pub aspect: Option<Aspect>,
+    /// The name these bytes go by as a file of their own, on an [`aux`](PartKind::Aux) part or one
+    /// of a kind a producer minted.
+    ///
+    /// Not [`path`](Part::path), which says where the bytes sat in the container they came from:
+    /// a sidecar an emulator needs beside a state, or a DS save whose chip nothing could identify,
+    /// is named here so a consumer can write it out under that name.
+    pub filename: Option<Path>,
+    /// Where an excerpt's first byte sits in the ROM, counted from 0, in the form
+    /// [`rom_hashes`](Game::rom_hashes) hashes it. Only on an [`excerpt`](PartKind::Excerpt) part,
+    /// which requires it.
+    pub offset: Option<u64>,
+    /// Where the core read an excerpt's first byte, on its CPU's bus. Only on an
+    /// [`excerpt`](PartKind::Excerpt) part, and only where the address alone says which byte of
+    /// the ROM it is.
+    ///
+    /// A SNES's 24-bit address is its bank times 65536, plus the address within the bank. The byte
+    /// at index `i` of the payload is the one at `address + i`.
+    pub address: Option<u64>,
+    /// How many bytes an excerpt asked for, where the ROM ended before that many. Only on an
+    /// [`excerpt`](PartKind::Excerpt) part, and always more than its payload holds.
+    pub requested: Option<u64>,
     /// The bytes, inline and uncompressed: the format compresses nothing.
     pub payload: Vec<u8>,
     /// Extension keys, flat alongside the integer ones.
@@ -929,20 +1329,59 @@ impl Part {
             binding: None,
             bound_to: None,
             aspect: None,
+            filename: None,
+            offset: None,
+            address: None,
+            requested: None,
             payload: bytes,
             extensions: Extensions::new(),
             unknown: UnknownKeys::new(),
         }
     }
 
-    /// The address a consumer names this part by: its role, path and slot together.
+    /// Builds an [`excerpt`](PartKind::Excerpt) part: these bytes of the ROM, from `offset` on.
     ///
-    /// No two parts of one kind in a bundle may share it, because those three are how a part is
-    /// named to a user and matched against a target. Parts of different kinds never clash, so a
-    /// state part and its screenshot need no address at all.
+    /// ```
+    /// use one_saves::{Part, PartKind};
+    ///
+    /// // A HiROM game's HDMA table at $C3:4A10, which sits at offset $034A10 in its ROM.
+    /// let table = Part::excerpt(2, 0x03_4A10, vec![0x8F; 412]).address(0xC3_4A10);
+    /// assert_eq!(table.kind, PartKind::Excerpt);
+    /// assert_eq!(table.excerpt_offsets(), Some(0x03_4A10..0x03_4BAC));
+    /// ```
     #[must_use]
-    pub fn address(&self) -> (Option<&Slug>, Option<&str>, Option<u64>) {
-        (self.role.as_ref(), self.path.as_deref(), self.slot)
+    pub fn excerpt(id: u64, offset: u64, payload: impl Into<Vec<u8>>) -> Self {
+        Part { kind: PartKind::Excerpt, offset: Some(offset), ..Part::new(id, payload) }
+    }
+
+    /// The role, path and slot a consumer names this part by, together.
+    ///
+    /// No two parts of one kind in a bundle may share them, because those three are how a part is
+    /// named to a user and matched against a target. Parts of different kinds never clash, so a
+    /// state part and its screenshot need none of the three. Excerpts take none either: an
+    /// excerpt is told apart by its [`offset`](Part::offset) and [`address`](Part::address).
+    ///
+    /// Before 0.13 this was `address()`, which is now an excerpt's key.
+    #[must_use]
+    pub fn locator(&self) -> (Option<&Slug>, Option<&Path>, Option<u64>) {
+        (self.role.as_ref(), self.path.as_ref(), self.slot)
+    }
+
+    /// The offsets in the ROM an excerpt's payload holds, or `None` on any other part.
+    ///
+    /// Only the bytes the payload holds: where the ROM ended inside the run, the rest of what the
+    /// excerpt [`requested`](Part::requested) lies past its end.
+    #[must_use]
+    pub fn excerpt_offsets(&self) -> Option<Range<u64>> {
+        let start = self.offset.filter(|_| self.kind == PartKind::Excerpt)?;
+        Some(start..start.saturating_add(self.payload.len() as u64))
+    }
+
+    /// The addresses on the bus an excerpt's payload was read at, where it names one.
+    #[must_use]
+    pub fn excerpt_addresses(&self) -> Option<Range<u64>> {
+        let start = self.address.filter(|_| self.kind == PartKind::Excerpt)?;
+        Some(start..start.saturating_add(self.payload.len() as u64))
     }
 
     /// Sets what role these bytes play.
@@ -961,8 +1400,36 @@ impl Part {
 
     /// Sets where these bytes sat in the container they came from.
     #[must_use]
-    pub fn path(mut self, path: impl Into<String>) -> Self {
-        self.path = Some(path.into());
+    pub fn path(mut self, path: impl Into<Option<Path>>) -> Self {
+        self.path = path.into();
+        self
+    }
+
+    /// Sets the name these bytes go by as a file of their own.
+    #[must_use]
+    pub fn filename(mut self, filename: impl Into<Option<Path>>) -> Self {
+        self.filename = filename.into();
+        self
+    }
+
+    /// Sets where an excerpt's first byte sits in the ROM.
+    #[must_use]
+    pub fn offset(mut self, offset: impl Into<Option<u64>>) -> Self {
+        self.offset = offset.into();
+        self
+    }
+
+    /// Sets where the core read an excerpt's first byte, on its CPU's bus.
+    #[must_use]
+    pub fn address(mut self, address: impl Into<Option<u64>>) -> Self {
+        self.address = address.into();
+        self
+    }
+
+    /// Sets how many bytes an excerpt asked for, where the ROM ended before that many.
+    #[must_use]
+    pub fn requested(mut self, requested: impl Into<Option<u64>>) -> Self {
+        self.requested = requested.into();
         self
     }
 
@@ -1204,6 +1671,53 @@ mod tests {
         let minted = PartKind::from_name(Name::parse("io.mgba.rewind").unwrap());
         assert!(minted.is_aux());
         assert_eq!(minted.as_str(), Some("io.mgba.rewind"));
+    }
+
+    #[test]
+    fn a_rom_byte_is_known_only_where_an_excerpt_holds_it() {
+        let state = Bundle::new(
+            Header::new(Shape::State),
+            vec![
+                Part::new(0, *b"CORE").kind(PartKind::State),
+                Part::excerpt(1, 0x10, *b"ABCD").address(0x8010),
+                Part::excerpt(2, 0x10, *b"ABCD").address(0xC010),
+                Part::excerpt(3, 0x7FFE, *b"YZ").requested(8),
+            ],
+        );
+        assert_eq!(state.excerpts().map(|part| part.id).collect::<Vec<_>>(), [1, 2, 3]);
+        assert_eq!(state.rom_byte_at_offset(0x12), Some(b'C'));
+        assert_eq!(state.rom_byte_at_address(0xC013), Some(b'D'));
+        assert_eq!(state.rom_byte_at_address(0x8014), None, "past the run");
+        assert_eq!(state.rom_byte_at_offset(0x7FFF), Some(b'Z'));
+        // What the excerpt asked for past the ROM's end is no byte at all.
+        assert_eq!(state.rom_byte_at_offset(0x8000), None);
+        // A part that is no excerpt holds no byte of the ROM, whatever its payload.
+        assert_eq!(state.rom_byte_at_offset(0), None);
+        assert_eq!(state.parts[0].excerpt_offsets(), None);
+        assert_eq!(state.parts[3].excerpt_addresses(), None, "an excerpt that names no address");
+    }
+
+    #[test]
+    fn a_part_is_located_by_role_path_and_slot() {
+        let primary = Slug::parse("primary").unwrap();
+        let part = Part::new(0, *b"SAVE").role(primary.clone()).path(Path::name("SAVE").unwrap()).slot(3);
+        assert_eq!(part.locator(), (Some(&primary), Some(&Path::name("SAVE").unwrap()), Some(3)));
+        assert_eq!(Part::excerpt(1, 0, *b"ROM").locator(), (None, None, None));
+    }
+
+    #[test]
+    fn firmware_goes_in_order_of_its_paths() {
+        let file = |path: &str| {
+            FirmwareFile::new(Path::parse(path).unwrap()).hash(HashValue::sha256_of(path.as_bytes()))
+        };
+        let with = TakenWith::default().firmware(vec![
+            file("dc/dc_flash.bin"),
+            file("dc/dc_boot.bin"),
+            file("bios.bin"),
+        ]);
+        let Some(Recorded::Known(files)) = with.firmware else { panic!("known firmware") };
+        let paths: Vec<String> = files.iter().map(|file| file.path.to_string()).collect();
+        assert_eq!(paths, ["bios.bin", "dc/dc_boot.bin", "dc/dc_flash.bin"]);
     }
 
     #[test]

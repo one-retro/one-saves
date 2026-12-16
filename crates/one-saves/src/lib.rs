@@ -146,6 +146,21 @@
 //! # Ok::<(), one_saves::Error>(())
 //! ```
 //!
+//! A state can carry a few bytes of the ROM it was taken against, which the core read and did not
+//! keep, as [`excerpt`](crate::PartKind::Excerpt) parts, so a consumer with the state and no ROM can
+//! still draw what it shows. [`Part::excerpt`] builds one, and
+//! [`rom_byte_at_offset`](crate::Bundle::rom_byte_at_offset) and
+//! [`rom_byte_at_address`](crate::Bundle::rom_byte_at_address) look a byte up across them.
+//!
+//! # What a game shipped on, and what an archive records
+//!
+//! A game's [`medium`](crate::Game::medium) says what its cartridge, card, disc or board is: its
+//! kind, the memory it keeps a save in, its clock, and the kind's own keys, which this crate keeps
+//! as they came. A bundle's [`archive`](crate::Bundle::archive) map, the third element of the
+//! top-level array, records what an archive knows beyond the bytes: when and off what they were
+//! read, who took part, whether anything altered them, their rights, and the files kept beside
+//! them. See [`archive`].
+//!
 //! # Threads
 //!
 //! Every type here is a plain owned value except for the CBOR under an extension key, which
@@ -154,7 +169,7 @@
 //! feature switches on:
 //!
 //! ```toml
-//! one-saves = { version = "0.12", features = ["multithread"] }
+//! one-saves = { version = "0.13", features = ["multithread"] }
 //! ```
 //!
 //! Turn it on to hold a bundle across an `.await` in a future that has to be `Send`, or to move
@@ -171,6 +186,7 @@
 //!
 //! [`one-saves-convert`]: https://docs.rs/one-saves-convert
 
+pub mod archive;
 mod codec;
 mod error;
 pub mod extension;
@@ -178,19 +194,22 @@ pub mod hash;
 mod identity;
 mod model;
 pub mod name;
+mod path;
 mod shape;
 pub mod stream;
 mod validate;
 
+pub use archive::Archive;
 pub use codec::Strictness;
 pub use error::{Error, ErrorKind};
 pub use extension::{Extension, Extensions};
 pub use hash::{HashAlgorithm, HashError, HashValue};
 pub use model::{
-    Aspect, BoundTo, Bundle, ByteOrder, Card, Game, GameId, Header, Origin, Part, PartKind, Recorded, Source,
-    TakenWith, UnknownKeys, WordSize,
+    Aspect, BoundTo, Bundle, ByteOrder, Card, CatalogId, FirmwareFile, Game, GameId, Header, Medium, Memory,
+    MemoryType, Origin, Part, PartKind, Recorded, Source, TakenWith, UnknownKeys, WordSize,
 };
 pub use name::{Name, NameError, ReverseDnsName, Slug};
+pub use path::{Path, PathError};
 pub use shape::Shape;
 
 /// Re-exported so callers can read and build the values under extension keys.
@@ -211,13 +230,13 @@ pub const EXTENSION: &str = "1saves";
 pub const MEDIA_TYPE: &str = "application/vnd.1saves+cbor";
 
 /// The version of the specification this crate implements.
-pub const SPEC_VERSION: &str = "0.12";
+pub const SPEC_VERSION: &str = "0.13";
 
-/// How long a part's `path` may run, in bytes.
+/// How long a path's segments may run together, in bytes: [`Path::MAX_LEN`].
 ///
 /// Bytes rather than characters, since that is what a consumer sizing the head region has to
 /// budget for.
-pub const MAX_PATH_LEN: usize = 512;
+pub const MAX_PATH_LEN: usize = Path::MAX_LEN;
 
 /// What the `multithread` feature promises, checked at compile time.
 ///

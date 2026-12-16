@@ -207,7 +207,7 @@ pub fn write(bundle: &one_saves::Bundle) -> Result<Vec<u8>> {
         builder.add(Save {
             block: 0,
             blocks: Vec::new(),
-            name: nested.path.unwrap_or_default(),
+            name: nested.path.map(|path| path.to_string()).unwrap_or_default(),
             comment: comment_of(&nested.inner),
             language: 0,
             date: written_at(&nested.extensions).unwrap_or(0),
@@ -535,7 +535,10 @@ mod tests {
         assert_eq!(write(&bundle).expect("writes"), bytes, "a real volume round-trips exactly");
 
         // And the byte that used to go missing is in the entry the parts carry.
-        let alife = bundle.parts.iter().find(|p| p.path.as_deref() == Some("NIGHTS___02"));
+        let alife = bundle
+            .parts
+            .iter()
+            .find(|p| p.path.as_ref().map(ToString::to_string).as_deref() == Some("NIGHTS___02"));
         let entry = alife.expect("the A-life save").dirent.as_ref().expect("its entry");
         assert_eq!(entry.len(), 30, "the length the registry fixes for this format");
         assert_eq!(&entry[0x10 - 4..][..10], b"A-life\0\xee\0\0");
@@ -578,7 +581,7 @@ mod tests {
         let wide = producer_fixture("NiGHTS into Dreams", "retroarch/yabause", "srm");
         let bundle = read(&wide, &CardOptions::default()).expect("reads");
         assert_eq!(bundle.parts.len(), 2);
-        assert_eq!(bundle.parts[0].path.as_deref(), Some("NIGHTS___01"));
+        assert_eq!(bundle.parts[0].path.as_ref().map(ToString::to_string).as_deref(), Some("NIGHTS___01"));
 
         let out = write(&bundle).expect("writes");
         assert_eq!(out.len(), 32_768, "packed, where the dump was 65536");
@@ -729,7 +732,7 @@ mod tests {
 
         let bundle = read(&image, &CardOptions::default()).expect("reads");
         assert_eq!(bundle.parts.len(), 1);
-        assert_eq!(bundle.parts[0].path.as_deref(), Some("PANDRA_3_01"));
+        assert_eq!(bundle.parts[0].path.as_ref().map(ToString::to_string).as_deref(), Some("PANDRA_3_01"));
         assert_eq!(bundle.parts[0].dirent.as_ref().map(Vec::len), Some(30), "the entry rides whole");
         assert!(bundle.parts[0].extensions.get::<Dirent>().is_some(), "the date still rides");
         assert_eq!(write(&bundle).expect("writes"), image);
