@@ -1,0 +1,41 @@
+; ============================================================================
+; nds - a DS or DSi game card, or a DSiWare title, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "nds",             ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => filled-text,     ; title        - $000, 12 bytes
+  ? 9 => game-code,       ; game_code    - $00C, "ADAE"
+  ? 10 => maker,          ; maker        - $010, "01"
+  ? 11 => uint .le 255,   ; version      - $01E
+  ? 12 => unit,           ; unit         - $012
+  ? 13 => ds-region,      ; region       - $01D, where `unit` is "nds"
+  ? 14 => dsi-regions,    ; dsi_regions  - $1B0, in the DSi header
+  ? 15 => uint .ge 1,     ; rom          - bytes, from $014
+  ? 16 => true,           ; infrared     - the card has an infrared port
+  ? 17 => uint .ge 1,     ; public_save  - bytes, from $238
+  ? 18 => uint .ge 1,     ; private_save - bytes, from $23C
+  * reverse-dns => any,
+}
+
+game-code = tstr .regexp "[0-9A-Z]{4}"
+maker = tstr .regexp "[0-9A-Z]{2}"
+
+unit = "nds" / "dsi-enhanced" / "dsi-exclusive"
+
+ds-region = "any" / "china" / "korea"
+
+dsi-regions = [+ dsi-region]
+dsi-region = "australia" / "china" / "europe" / "japan" / "korea" / "usa"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

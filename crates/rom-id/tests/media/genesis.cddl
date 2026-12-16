@@ -1,0 +1,62 @@
+; ============================================================================
+; genesis - a Mega Drive, 32X or Pico cartridge, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "genesis",           ; kind
+  ? 1 => any,               ; save  - the format's own schema checks it
+  ? 2 => any,               ; clock - the format's own schema checks it
+  ? 8 => filled-text,       ; domestic_title  - $120
+  ? 9 => filled-text,       ; overseas_title  - $150
+  ? 10 => filled-text,      ; maker           - $113, "SEGA" or "T-50"
+  ? 11 => year-month,       ; date            - $118
+  ? 12 => serial-type,      ; serial_type     - $180
+  ? 13 => filled-text,      ; product_number  - $183
+  ? 14 => uint .le 99,      ; revision        - $18C
+  ? 15 => regions,          ; regions         - $1F0
+  ? 16 => devices,          ; devices         - $190
+  ? 17 => system-type,      ; system_type     - $100
+  ? 18 => lanes,            ; lanes           - which bytes the save memory sits on
+  ? 19 => mapper,           ; mapper
+  ? 20 => eeprom-wiring,    ; eeprom_wiring
+  ? 21 => features,         ; features
+  * reverse-dns => any,
+}
+
+year-month = tstr .regexp "[0-9]{4}-(0[1-9]|1[0-2])"
+
+serial-type = "game" / "educational"
+
+; The console variants the header declares, in the terms of the console's own
+; version register: domestic or overseas, 60 Hz or 50 Hz.
+regions = [+ region]
+region = "domestic-ntsc" / "domestic-pal" / "overseas-ntsc" / "overseas-pal"
+
+devices = [+ device]
+device = "3-button-pad" / "6-button-pad" / "activator" / "analog-joystick"
+       / "cd-rom" / "floppy" / "keyboard" / "light-gun" / "master-system-pad"
+       / "mouse" / "multitap" / "paddle" / "printer" / "rs-232" / "tablet"
+       / "trackball"
+
+system-type = "mega-drive" / "genesis" / "32x" / "pico"
+            / "tera68k" / "tera286"
+            / "ssf" / "ssf2" / "megasd" / "everdrive" / "megawifi"
+
+lanes = "odd" / "even" / "both"
+
+mapper = "none" / "ssf2" / "realtec" / "t-5740" / "lock-on"
+
+eeprom-wiring = "sega" / "ea" / "acclaim-16m" / "acclaim-32m" / "codemasters"
+
+features = [+ feature]
+feature = "j-cart" / "microphone" / "modem" / "svp"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

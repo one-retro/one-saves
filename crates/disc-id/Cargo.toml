@@ -13,6 +13,17 @@ readme = "README.md"
 
 [dependencies]
 one-saves-registry.workspace = true
+# The trait every header type in `headers` implements, `rom_id::headers::HeaderReader`, so a disc's
+# header and a cartridge's are read the same way. Without its defaults, which read PICO-8 carts:
+# what is left depends on nothing outside this workspace either.
+rom-id = { workspace = true }
+# The format's `Medium`, which a disc's header converts into, for the `medium` feature only. It
+# brings `dcbor` and `sha2` with it, which is why it is off by default.
+one-saves = { workspace = true, optional = true }
+# Shift JIS, for the `medium` feature only: the titles and makers a Japanese disc writes with
+# two-byte characters, which a medium carries decoded. Identification reads no such text, so it
+# needs no decoder.
+encoding_rs = { workspace = true, optional = true }
 # Reading CHD, behind a feature: it brings four decompressors (zlib, LZMA, zstd and FLAC for audio
 # tracks), and the crate depends on nothing outside this workspace without it.
 chd = { workspace = true, optional = true }
@@ -26,6 +37,11 @@ sha2 = { workspace = true, optional = true }
 chd = ["dep:chd"]
 redump = ["dep:md-5", "dep:sha1"]
 disc-data = ["dep:sha1", "dep:sha2"]
+# What a disc's header says, as the `medium` a Universal Saves bundle's `game` map carries:
+# `one_saves::Medium::try_from(&header)` for the header types in `disc_id::headers`. Off by
+# default: it pulls in `one-saves`, and with it `dcbor` and `sha2`, and `encoding_rs` to decode
+# the text the medium carries, none of which a caller that only identifies discs needs.
+medium = ["rom-id/medium", "dep:one-saves", "dep:encoding_rs"]
 
 [lints]
 workspace = true

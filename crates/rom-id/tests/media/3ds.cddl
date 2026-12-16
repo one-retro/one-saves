@@ -1,0 +1,45 @@
+; ============================================================================
+; 3ds - a Nintendo 3DS game card or title, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "3ds",             ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => product-code,    ; product_code  - the NCCH's, "CTR-P-AJRE"
+  ? 9 => uint,            ; title_id      - the NCCH's program ID
+  ? 10 => maker,          ; maker         - the NCCH's maker code, "01"
+  ? 11 => uint .le 65535, ; version       - the card's title version
+  ? 12 => uint .le 65535, ; card_revision - the card's revision
+  ? 13 => texts,          ; names         - the SMDH's short titles
+  ? 14 => texts,          ; publishers    - the SMDH's publishers
+  ? 15 => regions,        ; regions       - the SMDH's region lockout
+  ? 16 => card,           ; card          - which kind of card
+  ? 17 => uint,           ; save_size     - the ExHeader's save data size
+  ? 18 => uint .ge 1,     ; extdata_id    - the ExHeader's extdata ID
+  ? 19 => new-3ds,        ; new_3ds       - what the game makes of a New 3DS
+  * reverse-dns => any,
+}
+
+product-code = tstr .regexp "(CTR|KTR)-[A-Z]-[0-9A-Z]{4}"
+maker = tstr .regexp "[0-9A-Z]{2}"
+
+texts = { + language-tag => filled-text }
+
+regions = [+ region]
+region = "australia" / "china" / "europe" / "japan" / "korea" / "taiwan" / "usa"
+
+card = "card1" / "card2"
+
+new-3ds = "enhanced" / "exclusive"
+
+; ---- As the format's own schema defines them -------------------------------
+language-tag = tstr .regexp "[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?"
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

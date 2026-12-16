@@ -1,0 +1,33 @@
+; ============================================================================
+; j2me - a Java ME MIDlet suite, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "j2me",            ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => filled-text,     ; name          - MIDlet-Name
+  ? 9 => filled-text,     ; vendor        - MIDlet-Vendor
+  ? 10 => midlet-version, ; version       - MIDlet-Version
+  ? 11 => filled-text,    ; description   - MIDlet-Description
+  ? 12 => profile,        ; profile       - MicroEdition-Profile
+  ? 13 => configuration,  ; configuration - MicroEdition-Configuration
+  ? 14 => uint .ge 1,     ; data_size     - MIDlet-Data-Size, bytes
+  * reverse-dns => any,
+}
+
+midlet-version = tstr .regexp "[0-9]{1,2}[.][0-9]{1,2}([.][0-9]{1,2})?"
+
+; As JSR 118 writes them.
+profile = "MIDP-1.0" / "MIDP-2.0" / "MIDP-2.1"
+configuration = "CLDC-1.0" / "CLDC-1.1"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

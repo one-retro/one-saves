@@ -268,12 +268,16 @@ impl SystemArea {
         if !(1..0x10C3).contains(&ipl_blocks) || !(0x8000_0000..0x8080_0000).contains(&ipl_address) {
             return None;
         }
-        Some(SystemArea {
-            region,
-            disk_type: record[5] & 0x0F,
-            defect_ends: record[8..0x18].try_into().ok()?,
-            defects: record[0x20..0xE0].try_into().ok()?,
-        })
+        let defect_ends: [u8; 16] = record[8..0x18].try_into().ok()?;
+        // A development record is shorter than the table: it holds 160 defects, not 192, and one
+        // whose lists run past those is no record.
+        let held = &record[0x20..record.len().min(0x20 + 192)];
+        if region == Region::Development && defect_ends.iter().any(|&end| usize::from(end) > held.len()) {
+            return None;
+        }
+        let mut defects = [0u8; 192];
+        defects[..held.len()].copy_from_slice(held);
+        Some(SystemArea { region, disk_type: record[5] & 0x0F, defect_ends, defects })
     }
 
     /// Reads the record a block of the system area holds, checking it repeats over the block's
@@ -563,6 +567,21 @@ mod tests {
             }
         }
         image
+    }
+
+    #[test]
+    fn a_development_record_reads_without_running_past_its_end() {
+        let mut record = vec![0u8; DEV_SYSTEM_RECORD];
+        record[5] = 0x01;
+        record[6..8].copy_from_slice(&1u16.to_be_bytes());
+        record[0x1C..0x20].copy_from_slice(&0x8000_0000u32.to_be_bytes());
+        record[8..0x18].fill(2);
+        record[0x20..0x22].copy_from_slice(&[3, 7]);
+        let area = SystemArea::from_record(&record).expect("a development record");
+        assert_eq!((area.region, &area.defects[..3]), (Region::Development, &[3, 7, 0][..]));
+        // Lists that run past the 160 defects it holds.
+        record[0x17] = 161;
+        assert_eq!(SystemArea::from_record(&record), None);
     }
 
     #[test]

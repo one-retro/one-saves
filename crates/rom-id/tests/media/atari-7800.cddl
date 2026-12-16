@@ -1,0 +1,44 @@
+; ============================================================================
+; atari-7800 - an Atari 7800 cartridge, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "atari-7800",      ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => mapper,          ; mapper       - A78 byte 64
+  ? 9 => option,          ; option       - A78 byte 65, what sits at $4000
+  ? 10 => bool,           ; banksets     - A78 byte 65, bit 7
+  ? 11 => audio,          ; audio        - A78 bytes 66 and 67
+  ? 12 => tv,             ; tv           - A78 byte 57
+  ? 13 => [controller, controller], ; controllers - A78 bytes 55 and 56
+  ? 14 => save-devices,   ; save_devices - A78 byte 58
+  ? 15 => bool,           ; xm           - A78 byte 63, bit 0
+  * reverse-dns => any,
+}
+
+mapper = "linear" / "supergame" / "activision" / "absolute" / "souper"
+
+option = "ram-16k" / "exram-a8" / "exram-m2" / "exram-x2" / "exrom" / "exfix"
+
+audio = [+ sound-chip]
+sound-chip = "pokey-440" / "pokey-450" / "pokey-800" / "pokey-4000"
+           / "ym2151" / "covox" / "adpcm"
+
+tv = "ntsc" / "pal" / "multiple"
+
+controller = "none" / "joystick" / "lightgun" / "paddle" / "trakball"
+           / "2600-joystick" / "2600-driving" / "2600-keypad"
+           / "st-mouse" / "amiga-mouse" / "savekey" / "snes2atari" / "mega7800"
+
+save-devices = [+ save-device]
+save-device = "hsc" / "savekey"
+
+; ---- As the format's own schema defines them -------------------------------
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

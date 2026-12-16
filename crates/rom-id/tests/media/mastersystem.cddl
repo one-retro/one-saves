@@ -1,0 +1,49 @@
+; ============================================================================
+; mastersystem - a Master System or Game Gear cartridge, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "mastersystem",      ; kind
+  ? 1 => any,               ; save  - the format's own schema checks it
+  ? 2 => any,               ; clock - the format's own schema checks it
+  ? 8 => product-code,      ; product_code    - TMR SEGA, $7FFC to $7FFE
+  ? 9 => uint .le 15,       ; version         - TMR SEGA, $7FFE
+  ? 10 => region,           ; region          - TMR SEGA, $7FFF
+  ? 11 => filled-text,      ; title           - SDSC
+  ? 12 => filled-text,      ; author          - SDSC
+  ? 13 => filled-text,      ; description     - SDSC
+  ? 14 => program-version,  ; program_version - SDSC
+  ? 15 => date,             ; date            - SDSC, or Codemasters
+  ? 16 => mapper,           ; mapper
+  ? 17 => uint .ge 1,       ; rom             - bytes
+  ? 18 => peripherals,      ; peripherals
+  ? 19 => bool,             ; fm              - uses the YM2413
+  ? 20 => bool,             ; sms_mode        - a Game Gear game in Master System mode
+  * reverse-dns => any,
+}
+
+; Four BCD digits, with the extra leading digit of $7FFE before them where it
+; is not 0: 7026, 27026, 107026.
+product-code = tstr .regexp "([1-9]|1[0-5])?[0-9]{4}"
+
+region = "sms-japan" / "sms-export" / "gg-japan" / "gg-export" / "gg-international"
+
+; SDSC's BCD major and minor, "10.46".
+program-version = tstr .regexp "[0-9]{1,2}[.][0-9]{2}"
+
+mapper = "none" / "sega" / "codemasters" / "korean" / "msx" / "nemesis" / "janggun"
+
+peripherals = [+ peripheral]
+peripheral = "3d-glasses" / "light-phaser" / "paddle" / "sports-pad"
+
+date = tstr .regexp "[0-9]{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

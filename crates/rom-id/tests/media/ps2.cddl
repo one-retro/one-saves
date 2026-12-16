@@ -1,0 +1,30 @@
+; ============================================================================
+; ps2 - a PlayStation 2 disc, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "ps2",             ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => filled-text,     ; boot        - BOOT2's file name, "SLUS_200.62"
+  ? 9 => filled-text,     ; version     - VER, as written, "1.00"
+  ? 10 => video,          ; video       - VMODE
+  ? 11 => disc,           ; disc        - what the disc is
+  ? 12 => uint .ge 1,     ; disc_number - from 1
+  ? 13 => uint .ge 1,     ; disc_count
+  * reverse-dns => any,
+}
+
+video = "ntsc" / "pal"
+
+disc = "cd" / "dvd-5" / "dvd-9"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

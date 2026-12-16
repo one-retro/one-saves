@@ -53,8 +53,9 @@ saturn-backup = { version = "0.12.0", path = "crates/saturn-backup" }
 # What a game's own media says about it: a disc image's system and serial, a ROM's system, header
 # and cartridge hardware. Each depends on the registry for the systems it names and on nothing else
 # outside this workspace, so a caller sorting a library of dumps needs neither the format nor the
-# converters.
-rom-id = { version = "0.12.0", path = "crates/rom-id" }
+# converters. Its defaults are off here, as cargo before 1.89 lets no member turn off what the
+# workspace turns on: a member that reads PICO-8 carts asks for `pico8`.
+rom-id = { version = "0.12.0", path = "crates/rom-id", default-features = false }
 
 dcbor = "0.25"
 # CHD disc images, for disc-id's `chd` feature only.
@@ -78,9 +79,10 @@ flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 # format carries as a PNG. Optional, because a converter that carries neither should not compile a
 # deflate implementation to do it.
 png = "0.18"
-# Shift-JIS, which is what a PlayStation, a PS2 and a Japanese GameCube release write a title in.
-# A title half-read is worse than one omitted, so this is a real decoder rather than a table of
-# the characters a Western release happens to use.
+# Shift-JIS, which is what a PlayStation, a PS2 and a Japanese GameCube release write a title in,
+# and GBK, which takes in the GB2312 of an iQue game's title. A title half-read is worse than one
+# omitted, so this is a real decoder rather than a table of the characters a Western release
+# happens to use. `rom-id` and `disc-id` take it for their `medium` feature alone.
 encoding_rs = "0.8"
 # Zip archives, which is how saves are shared: an archive of a card, or of the loose saves off
 # one. Reading only, and `deflate-flate2-zlib-rs` is the pure-Rust decoder on the same flate2

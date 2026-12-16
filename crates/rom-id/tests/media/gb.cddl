@@ -1,0 +1,48 @@
+; ============================================================================
+; gb - a Game Boy or Game Boy Color cartridge, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "gb",              ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => filled-text,     ; title       - $0134, as the header splits it
+  ? 9 => game-code,       ; game_code   - $013F, where the header has one
+  ? 10 => licensee,       ; licensee    - $014B, or $0144 when that reads $33
+  ? 11 => uint .le 255,   ; version     - $014C, the mask ROM version
+  ? 12 => destination,    ; destination - $014A
+  ? 13 => cgb,            ; cgb         - $0143
+  ? 14 => bool,           ; sgb         - $0146
+  ? 15 => mapper,         ; mapper      - $0147, or the board
+  ? 16 => uint .ge 1,     ; rom         - bytes
+  ? 17 => uint .ge 1,     ; ram         - bytes no battery keeps
+  ? 18 => features,       ; features    - what the cartridge has beyond memory
+  ? 19 => filled-text,    ; board       - the board's name, "DMG-BEAN-02"
+  * reverse-dns => any,
+}
+
+game-code = tstr .regexp "[0-9A-Z]{4}"
+
+; An old licensee code is a byte, and a new one two characters.
+licensee = uint .le 255 / tstr .regexp "[0-9A-Z]{2}"
+
+destination = "japan" / "overseas"
+
+cgb = "none" / "enhanced" / "only"
+
+mapper = "none" / "mbc1" / "mbc1m" / "mbc2" / "mbc3" / "mbc30" / "mbc5"
+       / "mbc6" / "mbc7" / "mmm01" / "m161" / "huc1" / "huc3" / "tama5"
+       / "camera" / "tpp1" / "wisdom-tree"
+
+features = [+ feature]
+feature = "rumble" / "accelerometer" / "camera" / "infrared" / "speaker"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

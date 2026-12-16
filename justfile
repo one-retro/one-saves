@@ -98,11 +98,18 @@ test-features:
     cargo test -p disc-id --features redump
     cargo test -p disc-id --features disc-data
     cargo test -p disc-id --features chd,disc-data
+    # `medium` on its own, without `chd` or the hashes: the disc header types turning into a
+    # medium, each checked against its kind's CDDL in rom-id's vendored copy. `just test` sees it
+    # only beside the rest.
+    cargo test -p disc-id --features medium
     # rom-id's default, `pico8` without `pico8-png`: a `.p8` and a `.p8c` are read, and a cart in
     # a picture is named and refused, which is the build that carries no PNG decoder. And without
     # `pico8`, where a cart is a ROM like any other and names no saves. `just test` sees neither.
     cargo test -p rom-id
     cargo test -p rom-id --no-default-features
+    # `medium` on its own, without `pico8`: the header types turning into a medium, and each medium
+    # checked against its kind's vendored CDDL. `just test` sees it only beside `pico8`.
+    cargo test -p rom-id --no-default-features --features medium
     # The default build, which `lint` does not reach: it runs --all-features, and what a user gets
     # by installing this is neither that nor --no-default-features. `icon` is the one off by
     # default that other code reads around, so this is the arm where an unread constant shows up.
@@ -207,6 +214,23 @@ vendor-conformance docs="":
     rm -rf crates/one-saves/tests/conformance
     cp -R "$docs/conformance/universal-saves" crates/one-saves/tests/conformance
     cargo test -p one-saves --test conformance
+
+# Re-vendor the media kinds' CDDL from the specifications, fetched or at a path as above.
+vendor-media docs="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    docs='{{ docs }}'
+    if [ -z "$docs" ]; then
+        "{{ just_executable() }}" fetch-spec
+        docs='{{ spec_dir }}'
+    fi
+    # rom-id's tests check each medium a header gives against its kind's schema, with the Ruby
+    # `cddl` tool where it is installed. The schemas are the specification's, so they change here.
+    rm -rf crates/rom-id/tests/media
+    mkdir -p crates/rom-id/tests/media
+    cp "$docs"/src/content/docs/specifications/media/*.cddl crates/rom-id/tests/media/
+    cargo test -p rom-id --features medium
+    cargo test -p disc-id --features medium
 
 # Install the `1saves` binary from this checkout.
 install:

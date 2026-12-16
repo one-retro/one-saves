@@ -1,0 +1,44 @@
+; ============================================================================
+; switch - a Nintendo Switch game card or title, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "switch",          ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => uint,            ; title_id        - the application's ID
+  ? 9 => uint,            ; version         - the CNMT's title version
+  ? 10 => filled-text,    ; display_version - the NACP's, "1.0.2"
+  ? 11 => texts,          ; names           - the NACP's names
+  ? 12 => texts,          ; publishers      - the NACP's publishers
+  ? 13 => uint,           ; save_owner_id   - the NACP's SaveDataOwnerId
+  ? 14 => account,        ; account         - the NACP's StartupUserAccount
+  ? 15 => save-data,      ; user_save       - one per user account
+  ? 16 => save-data,      ; device_save     - one for the console
+  ? 17 => uint,           ; required_system - the CNMT's RequiredSystemVersion
+  * reverse-dns => any,
+}
+
+texts = { + language-tag => filled-text }
+
+account = "none" / "required" / "required-with-nsa"
+
+; Sizes in bytes. The first two are what the console creates, and the last two
+; how far a game may extend them.
+save-data = {
+  0 => uint,              ; size
+  1 => uint,              ; journal
+  ? 2 => uint,            ; size_max
+  ? 3 => uint,            ; journal_max
+}
+
+; ---- As the format's own schema defines them -------------------------------
+language-tag = tstr .regexp "[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?"
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

@@ -1,0 +1,35 @@
+; ============================================================================
+; intellivision - an Intellivision cartridge, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "intellivision",   ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => filled-text,     ; title        - the universal data block's
+  ? 9 => year,            ; year         - the universal data block's
+  ? 10 => peripherals,    ; requires     - what the game needs
+  ? 11 => peripherals,    ; supports     - what it uses if present
+  ? 12 => peripherals,    ; incompatible - what stops it running
+  ? 13 => bool,           ; lto_mapper   - the LTO Flash! mapper
+  ? 14 => jlp,            ; jlp          - what the JLP board starts as
+  * reverse-dns => any,
+}
+
+peripherals = [+ peripheral]
+peripheral = "ecs" / "intellivoice" / "keyboard-component" / "intellivision-2" / "tutorvision"
+
+jlp = "accelerators" / "flash" / "accelerators-and-flash"
+
+; A year alone, as the header gives no more.
+year = tstr .regexp "[0-9]{4}"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

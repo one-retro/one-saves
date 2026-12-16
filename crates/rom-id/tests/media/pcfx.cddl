@@ -1,0 +1,25 @@
+; ============================================================================
+; pcfx - a PC-FX disc, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "pcfx",              ; kind
+  ? 1 => any,               ; save  - the format's own schema checks it
+  ? 2 => any,               ; clock - the format's own schema checks it
+  ? 8 => filled-text,       ; title - $800
+  ? 9 => filled-text,       ; maker - $834, the maker's name
+  ? 10 => date,             ; date  - $878
+  * reverse-dns => any,
+}
+
+date = tstr .regexp "[0-9]{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

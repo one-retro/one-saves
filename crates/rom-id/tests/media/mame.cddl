@@ -1,0 +1,80 @@
+; ============================================================================
+; mame - an arcade board, as MAME catalogs it, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "mame",            ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => [+ rom],         ; roms         - the board's ROM chips
+  ? 9 => [+ disk],        ; disks        - the disks it reads
+  ? 10 => set-name,       ; bios         - the set holding its BIOS
+  ? 11 => year,           ; year
+  ? 12 => filled-text,    ; manufacturer - as MAME credits it
+  ? 13 => [+ chip],       ; chips        - its processors and sound chips
+  ? 14 => [+ display],    ; displays
+  * reverse-dns => any,
+}
+
+; One ROM. Nobody has dumped a "nodump" ROM, so it has no hashes.
+rom = {
+  0 => filled-text,       ; name   - MAME's file name for it
+  1 => filled-text,       ; region - MAME's tag for what it holds, "maincpu"
+  2 => uint .ge 1,        ; size   - in bytes
+  3 => [+ hash],          ; hashes
+  ? 4 => "baddump",       ; status
+} / {
+  0 => filled-text,
+  1 => filled-text,
+  2 => uint .ge 1,
+  4 => "nodump",
+}
+
+; One disk: a hard disk, a CD or a laserdisc, which MAME keeps as a CHD.
+disk = {
+  0 => filled-text,       ; name     - MAME's file name for it
+  1 => filled-text,       ; region   - MAME's tag for its drive
+  2 => [+ hash],          ; hashes
+  ? 3 => bool,            ; writable - whether the board writes to it
+  ? 4 => "baddump",       ; status
+} / {
+  0 => filled-text,
+  1 => filled-text,
+  ? 3 => bool,
+  4 => "nodump",
+}
+
+chip = {
+  0 => "cpu" / "audio",   ; type
+  1 => filled-text,       ; tag   - MAME's name for it on this board, "maincpu"
+  2 => filled-text,       ; name  - MAME's name for its type, "Zilog Z80"
+  ? 3 => uint .ge 1,      ; clock - in hertz
+}
+
+display = {
+  0 => "raster" / "vector" / "lcd" / "svg", ; type
+  ? 1 => 0 / 90 / 180 / 270,  ; rotation - in degrees, clockwise
+  ? 2 => bool,                ; flipped  - mirrored left to right
+  ? 3 => uint .ge 1,          ; width    - in pixels
+  ? 4 => uint .ge 1,          ; height   - in pixels
+  ? 5 => uint .ge 1,          ; refresh  - in millionths of a hertz
+}
+
+; A MAME short name: lower case letters, digits and underscores.
+set-name = (tstr .regexp "[a-z0-9_]+") .and (tstr .size (1..16))
+
+year = tstr .regexp "[0-9]{4}"
+
+; ---- As the format's own schema defines them -------------------------------
+hash = #6.18540(bstr .size 32)  ; sha256
+     / #6.18542(bstr .size 20)  ; sha1
+     / #6.46010(bstr .size 4)   ; crc32
+     / #6.46011(bstr .size 16)  ; md5
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

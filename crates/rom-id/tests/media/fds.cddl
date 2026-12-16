@@ -1,0 +1,35 @@
+; ============================================================================
+; fds - a Famicom Disk System disk, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "fds",             ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => game-code,       ; game_code    - $10 of the disk info block
+  ? 9 => uint .le 255,    ; licensee     - $0F, nesdev's licensee code
+  ? 10 => uint .le 255,   ; version      - $14, the game version
+  ? 11 => game-type,      ; game_type    - $13
+  ? 12 => date,           ; manufactured - $1F, once its era is known
+  ? 13 => uint .ge 1,     ; sides        - how many disk sides the release has
+  ? 14 => disk-type,      ; disk_type    - $36
+  * reverse-dns => any,
+}
+
+; Three printable ASCII characters, kept as the disk gives them.
+game-code = tstr .regexp "[ -~]{3}"
+
+game-type = "normal" / "event" / "reduced-price"
+
+disk-type = "yellow" / "blue" / "prototype"
+
+date = tstr .regexp "[0-9]{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?"
+
+; ---- As the format's own schema defines them -------------------------------
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

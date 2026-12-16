@@ -103,7 +103,7 @@ impl Memory {
             Memory::Nand16m => (SaveKind::Nand, 16 * 1024 * KIB),
             Memory::Nand64m => (SaveKind::Nand, 64 * 1024 * KIB),
         };
-        Some(Save { kind, size: Some(size), lane: None })
+        Some(Save::new(kind, size))
     }
 }
 

@@ -1,0 +1,37 @@
+; ============================================================================
+; gba - a Game Boy Advance cartridge, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "gba",             ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => filled-text,     ; title     - $0A0
+  ? 9 => game-code,       ; game_code - $0AC
+  ? 10 => maker,          ; maker     - $0B0
+  ? 11 => uint .le 255,   ; version   - $0BC, the software version
+  ? 12 => uint .ge 1,     ; rom       - bytes
+  ? 13 => library,        ; library   - the save library the ROM links
+  ? 14 => features,       ; features  - what the cartridge has beyond memory
+  * reverse-dns => any,
+}
+
+game-code = tstr .regexp "[0-9A-Z]{4}"
+
+maker = tstr .regexp "[0-9A-Z]{2}"
+
+; The ID string Nintendo's save library links into the ROM, with its version.
+library = tstr .regexp "(EEPROM|SRAM|FLASH|FLASH512|FLASH1M)_V[0-9]{3}"
+
+features = [+ feature]
+feature = "e-reader" / "gyro" / "rumble" / "solar" / "tilt"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

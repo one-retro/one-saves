@@ -1,0 +1,40 @@
+; ============================================================================
+; saturn - a Saturn disc, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "saturn",            ; kind
+  ? 1 => any,               ; save  - the format's own schema checks it
+  ? 2 => any,               ; clock - the format's own schema checks it
+  ? 8 => filled-text,       ; title          - $60
+  ? 9 => filled-text,       ; maker          - $10
+  ? 10 => filled-text,      ; product_number - $20
+  ? 11 => filled-text,      ; version        - $2A, "V1.000"
+  ? 12 => date,             ; date           - $30
+  ? 13 => uint .ge 1,       ; disc           - $38, this disc's number
+  ? 14 => uint .ge 1,       ; discs          - $38, how many the set has
+  ? 15 => areas,            ; areas          - $40
+  ? 16 => peripherals,      ; peripherals    - $50
+  * reverse-dns => any,
+}
+
+areas = [+ area]
+area = "asia-ntsc" / "asia-pal" / "brazil" / "europe" / "japan" / "korea"
+     / "latin-america-pal" / "north-america"
+
+peripherals = [+ peripheral]
+peripheral = "data-cartridge" / "floppy" / "gun" / "keyboard" / "link-cable"
+           / "mission-stick" / "modem" / "mouse" / "mpeg" / "multi-controller"
+           / "multi-terminal" / "pad" / "ram-cartridge" / "steering" / "xband"
+
+date = tstr .regexp "[0-9]{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

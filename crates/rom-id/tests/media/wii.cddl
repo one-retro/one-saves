@@ -1,0 +1,34 @@
+; ============================================================================
+; wii - a Wii disc, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "wii",             ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => filled-text,     ; title         - $020
+  ? 9 => game-code,       ; game_code     - $000, "RMGE"
+  ? 10 => maker,          ; maker         - $004, "01"
+  ? 11 => 1..256,         ; disc          - $006, counted from 1
+  ? 12 => uint .le 255,   ; version       - $007
+  ? 13 => region,         ; region        - $4E000
+  ? 14 => uint,           ; title_id      - the game partition's TMD
+  ? 15 => uint .le 65535, ; title_version - the game partition's TMD
+  ? 16 => uint .le 255,   ; ios           - the IOS the TMD asks for
+  * reverse-dns => any,
+}
+
+game-code = tstr .regexp "[0-9A-Z]{4}"
+maker = tstr .regexp "[0-9A-Z]{2}"
+
+region = "ntsc-j" / "ntsc-u" / "pal" / "ntsc-k"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

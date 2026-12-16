@@ -24,6 +24,35 @@ names what a save's bundle carries; the serial is what a memory card entry is ke
 an inflating zip entry or anything else. `identify` and `identify_seekable` are conveniences over
 it for a caller holding a `Read`, and `cue` finds the data track a cue sheet points at.
 
+## Headers read whole
+
+Identification reads a header only far enough to name the system and the serial. `headers` reads
+all of it, padding, reserved bytes and checksums included, into a type that gives back exactly the
+bytes it read. These are the headers it reads:
+
+- the PlayStation's `SYSTEM.CNF` and licence sector;
+- the PS2's volume descriptor;
+- the Saturn system ID;
+- the Mega-CD's first sector;
+- the Dreamcast's IP.BIN;
+- the GameCube and Wii disc header, and the Wii's TMD;
+- the PC-FX boot header;
+- the CD-i disc label.
+
+Each implements `rom-id`'s `HeaderReader`, the trait its cartridge headers implement.
+
+```rust,ignore
+use disc_id::headers::{HeaderReader, saturn::SaturnSystemId};
+
+// The image's user data from its first sector, 2048 bytes a sector.
+let user_data = disc_id::sector::user_data_upto(&image, 1);
+if let Some(id) = SaturnSystemId::read(&user_data) {
+    println!("{:?} {:?}", id.product_number_text(), id.date_text());
+    // With the `medium` feature: the kind's keys, as its page in the specification defines them.
+    let medium = one_saves::Medium::from(&id);
+}
+```
+
 ## The `disc-data` fingerprint
 
 What 1Retro keys a disc's saves on: the program, whatever holds it. `disc_data` hashes the user
@@ -77,3 +106,4 @@ if let Some(found) = disc_id::redump::track(&track, File::open(path)?)? {
 | `chd` | Reading CHD images, through the `chd` crate and its four decompressors. |
 | `disc-data` | The `disc-data` fingerprint of a disc, through the `sha1` and `sha2` crates. With `chd`, of a CHD too. |
 | `redump` | The Redump hash of a disc's first data track, through the `sha1` and `md-5` crates. With `chd`, of a CHD too. |
+| `medium` | Each header in `headers` turned into the `one_saves::Medium` of its kind, through `one-saves`, with its Shift JIS text decoded through `encoding_rs`. |

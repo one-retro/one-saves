@@ -1,0 +1,67 @@
+; ============================================================================
+; nes - an NES or Famicom cartridge, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "nes",             ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  (mapped // unmapped),   ; keys 8, 9, 11, 12 and 16
+  ? 10 => filled-text,    ; board       - NesCartDB's name, "NES-TLROM"
+  ? 13 => uint,           ; prg_ram     - bytes no battery keeps; 0 for none
+  ? 14 => uint,           ; chr_ram     - bytes no battery keeps; 0 for none
+  ? 15 => uint .ge 1,     ; chr_nvram   - bytes a battery keeps
+  ? 17 => timing,         ; timing
+  ? 18 => console,        ; console
+  ? 19 => vs-ppu,         ; vs_ppu      - only on a Vs. System board
+  ? 20 => vs-hardware,    ; vs_hardware - only on a Vs. System board
+  ? 21 => uint .ge 1,     ; expansion   - NES 2.0's default expansion device
+  ? 22 => 1..3,           ; misc_roms
+  * reverse-dns => any,
+}
+
+; A consumer needs a mapper's sizes and mirroring to run it, so a mapper comes
+; with all three. A submapper is a variant of a mapper and comes only with one.
+mapped = (
+    8 => uint .le 4095,   ; mapper      - nesdev's number for it
+  ? 9 => uint .le 15,     ; submapper   - nesdev's number, under the mapper
+    11 => prg-rom,        ; prg_rom
+    12 => chr-rom,        ; chr_rom
+    16 => mirroring,      ; mirroring
+)
+
+unmapped = (
+  ? 11 => prg-rom,        ; prg_rom
+  ? 12 => chr-rom,        ; chr_rom
+  ? 16 => mirroring,      ; mirroring
+)
+
+prg-rom = uint .ge 1      ; bytes
+chr-rom = uint            ; bytes; 0 for none
+
+mirroring = "horizontal" / "vertical" / "single-screen" / "four-screen" / "mapper"
+
+; The CPU and PPU the game was made for: RP2C02, RP2C07, either, or UA6538.
+timing = "ntsc" / "pal" / "multiple" / "dendy"
+
+console = "nes" / "vs-system" / "playchoice-10"
+        / "famiclone-decimal" / "epsm" / "famicom-network-system"
+        / "vt01" / "vt02" / "vt03" / "vt09" / "vt32" / "vt369" / "um6578"
+
+vs-ppu = "rp2c03"
+       / "rp2c04-0001" / "rp2c04-0002" / "rp2c04-0003" / "rp2c04-0004"
+       / "rc2c05-01" / "rc2c05-02" / "rc2c05-03" / "rc2c05-04"
+
+vs-hardware = "unisystem" / "unisystem-rbi-baseball" / "unisystem-tko-boxing"
+            / "unisystem-super-xevious" / "unisystem-ice-climber"
+            / "dual-system" / "dual-system-raid-on-bungeling-bay"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

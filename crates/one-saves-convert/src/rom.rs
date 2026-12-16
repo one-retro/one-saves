@@ -10,6 +10,7 @@
 //! authoritative and is wrong, and `rom_id` checks a magic before it believes a field.
 
 use one_saves::{Game, HashAlgorithm, HashValue};
+use rom_id::headers::{HeaderReader, gba::GbaHeader, genesis::GenesisHeader};
 
 /// What a ROM's own header says.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -23,17 +24,17 @@ pub struct RomInfo {
     /// Pak notes name too.
     pub serial: Option<String>,
     /// The key of the clock chip the cartridge carries, where the header says, such as
-    /// `x.1sav.rtc.huc3`: what [`RawOptions::clock_chip`](crate::raw::RawOptions::clock_chip)
-    /// takes.
+    /// `x.1sav.rtc.huc3`, or for a GBA ROM, where it links the library that drives one: what
+    /// [`RawOptions::clock_chip`](crate::raw::RawOptions::clock_chip) takes.
     pub clock: Option<&'static str>,
     /// The save chip an N64 cartridge carries: what a homebrew header says in the byte a retail one
     /// keeps its revision in, or for a retail game what [`rom_id::n64::cartridge`] holds for its
     /// game ID. `None` for a game with no chip, and for one the table does not hold.
     pub n64_save: Option<one_saves::extension::N64Save>,
     /// What a Mega Drive, GBA, Game Boy or DS cartridge keeps its saves in, which is what laying a
-    /// save out for a core takes: a Mega Drive header declares SRAM and its byte lane, or an EEPROM's
-    /// two lines, a GBA ROM links the library of its chip, a Game Boy header's type says an MBC7's
-    /// EEPROM, and a DS card's game code names its chip in [`rom_id::nds`]'s table.
+    /// save out for a core takes: a Mega Drive header's `RA` block declares SRAM and its byte lane,
+    /// or an EEPROM's two lines, a GBA ROM links the library of its chip, a Game Boy header's type
+    /// says an MBC7's EEPROM, and a DS card's game code names its chip in [`rom_id::nds`]'s table.
     pub memory: Option<crate::layout::SaveMemory>,
 }
 
@@ -52,18 +53,29 @@ pub fn identify(bytes: &[u8]) -> Option<RomInfo> {
         crate::n64dd::SYSTEM => id.serial.as_deref().map(|code| format!("NUD-{code}")),
         _ => id.serial,
     };
+    // The first chip is the one a save file holds: an MBC6's SRAM rather than its flash.
+    let chip = id.cartridge.save.as_ref().and_then(|chips| chips.first().copied());
+    // A GBA's clock and chip come from the library strings anywhere in it, read once here.
+    let gba = (id.system.slug == "gba").then(|| GbaHeader::read(bytes)).flatten();
     Some(RomInfo {
         system: Some(id.system.slug),
         title: id.title,
-        serial,
-        clock: id.cartridge.clock.map(rom_id::Clock::key),
-        n64_save: if n64 { id.cartridge.save.and_then(n64_save) } else { None },
+        clock: id.cartridge.clock.or_else(|| gba.as_ref()?.clock()).map(rom_id::Clock::key),
+        n64_save: if n64 { chip.and_then(n64_save) } else { None },
         memory: match id.system.slug {
-            // A DS header names no chip; rom-id looks the game code up for one.
-            "genesis" | "gb" | "gbc" | "nds" => id.cartridge.save.map(save_memory),
-            "gba" => rom_id::gba_save(bytes).map(save_memory),
+            // What the `RA` block declares, which a layout follows though no `medium` may.
+            "genesis" => GenesisHeader::read(bytes).and_then(|header| header.backup_ram()?.save()),
+            "gb" | "gbc" => chip,
+            // A DS header names no chip; rom-id's table has one for the game code, NAND included,
+            // which tells a layout how long the chip is.
+            "nds" | "dsi" => serial.as_deref().and_then(rom_id::nds::cartridge).and_then(|cart| cart.save),
+            // Identifying a GBA ROM reads none of the library strings that name its chip, which is
+            // what `rom_id::gba_save` gives.
+            "gba" => gba.as_ref().and_then(|header| header.save_library()?.chip()),
             _ => None,
-        },
+        }
+        .map(save_memory),
+        serial,
     })
 }
 
@@ -150,12 +162,10 @@ mod tests {
     use super::*;
     use one_saves::extension::N64Save;
 
-    /// The opening bytes of the Nintendo logo a Game Boy boot ROM checks.
-    const GB_LOGO: [u8; 8] = [0xCE, 0xED, 0x66, 0x66, 0xCC, 0x0D, 0x00, 0x0B];
-
     fn gb_rom(title: &[u8], cgb: u8) -> Vec<u8> {
         let mut rom = vec![0u8; 0x8000];
-        rom[0x104..0x104 + 8].copy_from_slice(&GB_LOGO);
+        // The Nintendo logo a Game Boy boot ROM checks.
+        rom[0x104..0x134].copy_from_slice(&rom_id::headers::gb::GbHeader::LOGO);
         rom[0x134..0x134 + title.len()].copy_from_slice(title);
         rom[0x143] = cgb;
         rom
@@ -252,12 +262,15 @@ mod tests {
     #[test]
     fn finds_the_snes_header_only_where_the_checksum_agrees() {
         // The checksum and its complement have to add to all ones, which is what tells the real
-        // header from the 32 bytes that happen to sit at the other candidate offset.
+        // header from the 32 bytes that happen to sit at the other candidate offset. A reset
+        // vector into the ROM, and the instruction it points at, place it as bsnes does.
         let mut rom = vec![0u8; 0x10000];
         let at = 0x7FC0;
         rom[at..at + 21].copy_from_slice(b"SUPER MARIOWORLD     ");
         rom[at + 0x1C..at + 0x1E].copy_from_slice(&0x1234u16.to_le_bytes());
         rom[at + 0x1E..at + 0x20].copy_from_slice(&(!0x1234u16).to_le_bytes());
+        rom[at + 0x3C..at + 0x3E].copy_from_slice(&0x8000u16.to_le_bytes());
+        rom[0] = 0x78;
 
         let info = identify(&rom).expect("a SNES ROM");
         assert_eq!(info.system, Some("snes"));

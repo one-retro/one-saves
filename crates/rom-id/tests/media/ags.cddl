@@ -1,0 +1,29 @@
+; ============================================================================
+; ags - an Adventure Game Studio game, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "ags",                     ; kind
+  ? 1 => any,                     ; save  - the format's own schema checks it
+  ? 2 => any,                     ; clock - the format's own schema checks it
+  ? 8 => filled-text,             ; title          - gamename
+  ? 9 => -2147483648..2147483647, ; unique_id      - uniqueid
+  ? 10 => filled-text,            ; guid           - guid
+  ? 11 => filled-text,            ; engine         - the AGS version that built it
+  ? 12 => filled-text,            ; save_folder    - saveGameFolderName
+  ? 13 => filled-text,            ; save_extension - saveGameFileExtension
+  ? 14 => uint .ge 1,             ; width          - pixels
+  ? 15 => uint .ge 1,             ; height         - pixels
+  ? 16 => 8 / 16 / 32,            ; color_depth    - bits per pixel
+  * reverse-dns => any,
+}
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

@@ -1,0 +1,24 @@
+; ============================================================================
+; flash - a Flash movie, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "flash",           ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => 1..255,          ; version - the SWF version
+  ? 9 => 1 / 2,           ; avm     - the ActionScript virtual machine it needs
+  ? 10 => uint .ge 1,     ; width   - the stage, in pixels
+  ? 11 => uint .ge 1,     ; height  - the stage, in pixels
+  * reverse-dns => any,
+}
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

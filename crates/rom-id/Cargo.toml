@@ -14,8 +14,16 @@ readme = "README.md"
 [dependencies]
 n64dd-disk.workspace = true
 one-saves-registry.workspace = true
+# The format's `Medium` and `Part`, which a header and an excerpt convert into, for the `medium`
+# feature only. It brings crates from outside the workspace with it (`dcbor` and `sha2`), which is
+# why it is off by default.
+one-saves = { workspace = true, optional = true }
 # A `.p8.png` keeps its PICO-8 cart in the low bits of its pixels.
 png = { workspace = true, optional = true }
+# Shift JIS and GBK, for the `medium` feature only: the titles a Japanese header or an iQue CMD
+# writes with two-byte characters, which a medium carries decoded. Identification reads no such
+# title, so it needs no decoder.
+encoding_rs = { workspace = true, optional = true }
 
 [features]
 default = ["pico8"]
@@ -26,6 +34,12 @@ pico8 = []
 # pulls a decoder of its own, and a caller that never reads a picture pays nothing. Off, such a
 # cart is named and refused rather than read.
 pico8-png = ["pico8", "dep:png"]
+# What a header says, as the `medium` a Universal Saves bundle's `game` map carries:
+# `one_saves::Medium::from(&header)` for each header in `rom_id::headers`, and the `Part` an
+# excerpt of the ROM becomes. Off by default: it pulls in `one-saves`, and with it `dcbor` and
+# `sha2`, and `encoding_rs` to decode the titles the medium carries, none of which a caller that
+# only identifies ROMs needs.
+medium = ["dep:one-saves", "dep:encoding_rs"]
 
 [lints]
 workspace = true

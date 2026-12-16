@@ -1,0 +1,31 @@
+; ============================================================================
+; atari-2600 - an Atari 2600 cartridge, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "atari-2600",      ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => scheme,          ; scheme       - Stella's name for the bank switching
+  ? 9 => tv,              ; tv           - the television the game was made for
+  ? 10 => uint .ge 1,     ; ram          - bytes no battery keeps
+  ? 11 => save-devices,   ; save_devices - what the game saves to beside it
+  * reverse-dns => any,
+}
+
+; As Stella's Cart.Type writes it: "F8SC", "3E+", "DPC+", "AR".
+scheme = (tstr .regexp "[0-9A-Z][0-9A-Z+]*") .and (tstr .size (1..8))
+
+tv = "ntsc" / "pal" / "secam" / "ntsc50" / "pal60" / "secam60"
+
+save-devices = [+ save-device]
+save-device = "savekey"
+
+; ---- As the format's own schema defines them -------------------------------
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

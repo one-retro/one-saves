@@ -11,9 +11,9 @@
 //! the system, for routing a save to the right game, and the serial, which is
 //! the only identifier a memory card entry carries.
 //!
-//! It depends on nothing but the registry it names systems from, opens no
-//! files, and never guesses: a signature it does not recognise is [`None`], not
-//! a plausible answer.
+//! It depends on nothing but the registry it names systems from and `rom-id`'s
+//! header trait, opens no files, and never guesses: a signature it does not
+//! recognise is [`None`], not a plausible answer.
 //!
 //! Two digests of a disc are here, each behind a feature since each reads a
 //! disc whole. `disc-data` adds `disc_data`, 1Retro's fingerprint of a disc's
@@ -41,12 +41,21 @@
 //! }
 //! # Ok::<(), std::io::Error>(())
 //! ```
+//!
+//! # Headers read whole
+//!
+//! Identification reads a header only far enough to name the system and the serial. [`headers`]
+//! reads all of it: a type for each header format a disc carries, which keeps every byte and gives
+//! them back, through the same `HeaderReader` trait `rom-id`'s cartridge headers implement. With
+//! the `medium` feature, each header also turns into the `medium` its kind's page in the
+//! specification defines, the keys a bundle carries to say which disc a game came on.
 
 #[cfg(feature = "chd")]
 pub mod chd;
 pub mod cue;
 #[cfg(feature = "disc-data")]
 pub mod disc_data;
+pub mod headers;
 pub mod iso9660;
 #[cfg(feature = "redump")]
 pub mod redump;

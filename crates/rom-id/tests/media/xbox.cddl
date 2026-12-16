@@ -1,0 +1,32 @@
+; ============================================================================
+; xbox - an Xbox disc, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "xbox",            ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => title-id,        ; title_id            - 0x45410017 for EA-023
+  ? 9 => filled-text,     ; title               - the certificate's title name
+  ? 10 => u32,            ; version             - as the certificate holds it
+  ? 11 => u32,            ; disc_number         - as the certificate holds it
+  ? 12 => regions,        ; regions             - the game region flags
+  ? 13 => [+ title-id],   ; alternate_title_ids - in the certificate's order
+  * reverse-dns => any,
+}
+
+title-id = 1..4294967295
+u32 = 0..4294967295
+
+regions = [+ region]
+region = "japan" / "manufacturing" / "north-america" / "rest-of-world"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

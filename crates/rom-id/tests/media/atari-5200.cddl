@@ -1,0 +1,26 @@
+; ============================================================================
+; atari-5200 - an Atari 5200 cartridge, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "atari-5200",      ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => filled-text,     ; title    - $BFE8, the line the logo screen shows
+  ? 9 => year,            ; year     - $BFFC, two digits after 19
+  ? 10 => uint .ge 1,     ; car_type - atari800's number for the board
+  * reverse-dns => any,
+}
+
+; A year alone, as the header gives no more.
+year = tstr .regexp "[0-9]{4}"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))

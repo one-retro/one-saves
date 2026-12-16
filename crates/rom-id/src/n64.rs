@@ -29,10 +29,7 @@
 //! 2000, Aidyn Chronicles and 40 Winks. A save from one of those is the evidence that ends the
 //! dispute.
 
-use one_saves_registry::{System, systems};
-
-use crate::header::{field, found, sram};
-use crate::{ByteOrder, Cartridge, Clock, RomId, Save, SaveKind, View};
+use crate::{Clock, Save, SaveKind};
 
 /// What an N64 cartridge carries for its saves, as far as its game ID says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,8 +49,8 @@ pub struct N64Cartridge {
 /// and a lookup that needs it and was not given it answers `None` rather than picking one.
 ///
 /// `None` for a game the table does not hold, and for a homebrew ID (`?ED?`), whose header says
-/// its own chip in the byte this would read as a revision: [`identify`](crate::identify_bytes)
-/// reads that.
+/// its own chip in the byte this would read as a revision:
+/// [`N64Header::save`](crate::headers::n64::N64Header::save) reads that.
 ///
 /// ```
 /// use rom_id::{SaveKind, n64};
@@ -73,7 +70,7 @@ pub fn cartridge(game_id: &str, revision: Option<u8>) -> Option<N64Cartridge> {
 }
 
 /// The table's answer for a header's ID.
-fn lookup(id: [u8; 4], revision: Option<u8>) -> Option<N64Cartridge> {
+pub(crate) fn lookup(id: [u8; 4], revision: Option<u8>) -> Option<N64Cartridge> {
     if &id[1..3] == b"ED" {
         return None;
     }
@@ -92,48 +89,6 @@ fn lookup(id: [u8; 4], revision: Option<u8>) -> Option<N64Cartridge> {
 /// The clock a retail ID says: Doubutsu no Mori's, `NAFJ`, the one retail cartridge with one.
 fn clock(id: [u8; 4]) -> Option<Clock> {
     (&id[1..3] == b"AF").then_some(Clock::Joybus)
-}
-
-/// Nintendo 64, in any of the three byte orders its dumps come in.
-pub(crate) fn header(view: View<'_>, _: &[System]) -> Option<RomId> {
-    let head = view.bytes(0, 0x40)?;
-    let (byte_order, header): (ByteOrder, Vec<u8>) = match u32::from_be_bytes(head[..4].try_into().ok()?) {
-        0x8037_1240 => (ByteOrder::Native, head.to_vec()),
-        0x3780_4012 => (ByteOrder::Swapped16, head.chunks(2).flat_map(|w| [w[1], w[0]]).collect()),
-        0x4012_3780 => {
-            (ByteOrder::Swapped32, head.chunks(4).flat_map(|w| [w[3], w[2], w[1], w[0]]).collect())
-        }
-        _ => return None,
-    };
-    let id: [u8; 4] = header[0x3B..0x3F].try_into().ok()?;
-    let flags = header[0x3F];
-    // A homebrew ROM sets its game ID to `ED` and puts its save type and clock in the byte a retail
-    // cartridge keeps its version in, since no retail game says either.
-    let homebrew = &id[1..3] == b"ED";
-    let cartridge = if homebrew {
-        let save = match flags >> 4 {
-            1 => Some(Save { kind: SaveKind::Eeprom, size: Some(512), lane: None }),
-            2 => Some(Save { kind: SaveKind::Eeprom, size: Some(2048), lane: None }),
-            3 => Some(sram(32 * 1024)),
-            4 => Some(sram(96 * 1024)),
-            5 => Some(Save { kind: SaveKind::Flash, size: Some(128 * 1024), lane: None }),
-            _ => None,
-        };
-        Cartridge { save, clock: (flags & 1 != 0).then_some(Clock::Joybus) }
-    } else {
-        lookup(id, Some(flags)).map_or(Cartridge { save: None, clock: clock(id) }, |cart| Cartridge {
-            save: cart.save,
-            clock: cart.clock,
-        })
-    };
-    Some(RomId {
-        title: field(&header[0x20..0x34]),
-        serial: field(&header[0x3B..0x3F]),
-        revision: (!homebrew).then_some(flags),
-        cartridge,
-        byte_order,
-        ..found(systems::N64, view)
-    })
 }
 
 /// A cartridge's save memory, as the table writes it.
@@ -163,7 +118,7 @@ impl Memory {
             Memory::Sram768k => (SaveKind::Sram, 96 * 1024),
             Memory::Flash1m => (SaveKind::Flash, 128 * 1024),
         };
-        Some(Save { kind, size: Some(size), lane: None })
+        Some(Save::new(kind, size))
     }
 }
 

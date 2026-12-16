@@ -37,7 +37,8 @@ md-5 = { workspace = true, optional = true }
 sha1 = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 datary = { workspace = true, optional = true }
-rom-id = { workspace = true, optional = true }
+# rom-id's default, PICO-8 carts, which the workspace turns off for disc-id's sake.
+rom-id = { workspace = true, optional = true, features = ["pico8"] }
 
 [features]
 default = ["cards", "dat", "dat-cmpro", "nds-zlib", "rom", "saturn-gzip", "shift-jis"]

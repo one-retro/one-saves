@@ -1,0 +1,28 @@
+; ============================================================================
+; z-machine - a Z-machine story file, as a game map's `medium`
+;
+; A kind defined by these specifications. The root here is the `medium` map,
+; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
+; to this file. Like the format's, it describes one version exactly, so a key
+; it does not list fails here and is round-tripped by a consumer.
+; ============================================================================
+
+medium = {
+  0 => "z-machine",       ; kind
+  ? 1 => any,             ; save  - the format's own schema checks it
+  ? 2 => any,             ; clock - the format's own schema checks it
+  ? 8 => 1..8,            ; version  - $00, the Z-machine version
+  ? 9 => uint .le 65535,  ; release  - $02
+  ? 10 => serial,         ; serial   - $12
+  ? 11 => uint .le 65535, ; checksum - $1C
+  ? 12 => filled-text,    ; ifid     - the IFID a modern story embeds
+  * reverse-dns => any,
+}
+
+; Six printable ASCII characters, kept whole.
+serial = tstr .regexp "[ -~]{6}"
+
+; ---- As the format's own schema defines them -------------------------------
+filled-text = tstr .ne ""
+reverse-dns = (tstr .regexp "(x|[a-z]{2,63})([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
+              .and (tstr .size (3..255))
