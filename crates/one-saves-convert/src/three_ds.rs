@@ -799,6 +799,36 @@ mod tests {
     }
 
     #[test]
+    fn each_form_goes_back_out_its_own_way_alone() {
+        let files = read_backup(&backup(), &ThreeDsOptions::default()).unwrap();
+        let said = write_dump(&files).unwrap_err().to_string();
+        assert!(said.contains("files form"), "{said}");
+
+        let sd_only = Dump {
+            card: None,
+            sd: vec![sd(&["title", "00040000", "00113200", "data", "00000001.sav"], &[1])],
+        };
+        let sd_only = read_dump(&sd_only, &ThreeDsOptions::default()).unwrap();
+        let said = write_backup(&sd_only).unwrap_err().to_string();
+        assert!(said.contains("SD files form"), "{said}");
+
+        // A system save rides as `aux`, which is no archive's and goes back out with neither.
+        let mut with_aux = files.clone();
+        with_aux.parts.push(Part::new(9, [0]).kind(PartKind::Aux).filename(path(&["00010011.sav"])));
+        assert_eq!(write_backup(&with_aux).unwrap(), write_backup(&files).unwrap());
+
+        // Not a 3DS save at all.
+        let gba =
+            Bundle::new(Header::new(Shape::Save).system(slug("gba")), vec![Part::new(0, vec![0; 32_768])]);
+        assert_eq!(form_of(&gba), None);
+        assert!(write_backup(&gba).is_err() && write_dump(&gba).is_err());
+
+        // A system named outright wins over a medium that says nothing of the New 3DS.
+        let new = ThreeDsOptions { system: Some(slug("new-3ds")), ..ThreeDsOptions::default() };
+        assert_eq!(read_backup(&backup(), &new).unwrap().header.system.unwrap().as_str(), "new-3ds");
+    }
+
+    #[test]
     fn id0_is_its_digits_in_order() {
         assert_eq!(device_of_id0("000102030405060708090a0b0c0d0e0f").unwrap()[15], 0x0F);
         assert_eq!(device_of_id0("000102030405060708090A0B0C0D0E0F").unwrap()[10], 0x0A);

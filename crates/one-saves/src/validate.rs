@@ -594,7 +594,9 @@ impl Across {
             ThreeDsForm::Files => {
                 match segments {
                     Some([archive, _, ..]) if archive == "savedata" || archive == "extdata" => {}
-                    Some([_]) => return fault("path", "names an archive and no file in it"),
+                    Some([archive]) if archive == "savedata" || archive == "extdata" => {
+                        return fault("path", "names an archive and no file in it");
+                    }
                     Some(_) => return fault("path", "begins with neither `savedata` nor `extdata`"),
                     None => return fault("", "has no `path`"),
                 }
@@ -2504,6 +2506,118 @@ mod tests {
         let mut unknown = save(8 << 20);
         unknown.parts[0] = Part::new(0, vec![0; 8 << 20]).kind(PartKind::Aux).path(path_of("game.srm"));
         unknown.validate().expect("an aux part is the producer's to size");
+    }
+
+    #[test]
+    fn a_3ds_save_keeps_to_the_form_its_role_puts_each_part_in() {
+        let slug = |text: &str| Slug::parse(text).unwrap();
+        let save = |system: &str, parts: Vec<Part>| Bundle {
+            header: Header::default().system(slug(system)),
+            parts,
+            ..Bundle::default()
+        };
+        let segments = |segments: &[&str]| Path::new(segments.iter().copied()).unwrap();
+        let file = |id: u64, path: &[&str]| Part::new(id, [0]).path(segments(path));
+        let card = |id: u64| Part::new(id, [0; 16]).role(slug("cartridge"));
+        let device = |len: usize| crate::model::BoundTo::default().device(vec![0xA1; len]);
+        let sd = |id: u64, len: usize| {
+            Part::new(id, [0])
+                .role(slug("sd"))
+                .path(segments(&["Nintendo 3DS", "id0", "id1", "title", "00000001.sav"]))
+                .binding(slug("device"))
+                .bound_to(device(len))
+        };
+        let refused = |bundle: Bundle| bundle.validate().unwrap_err();
+        let why = |bundle: Bundle| match refused(bundle).kind() {
+            ErrorKind::ThreeDsForm { form, why } => format!("{form}: {why}"),
+            other => panic!("refused for {other:?}"),
+        };
+
+        save("3ds", vec![file(0, &["savedata", "main"]), file(1, &["extdata", "user", "a"])])
+            .validate()
+            .unwrap();
+        save("new-3ds", vec![file(0, &["savedata", "main"])]).validate().unwrap();
+        save("3ds", vec![card(0), sd(1, 16)]).validate().unwrap();
+
+        assert_eq!(
+            why(save("3ds", vec![file(0, &["main"])])),
+            "files: begins with neither `savedata` nor `extdata`"
+        );
+        assert_eq!(
+            why(save("3ds", vec![file(0, &["savedata"])])),
+            "files: names an archive and no file in it"
+        );
+        assert_eq!(why(save("3ds", vec![Part::new(0, [0])])), "files: has no `path`");
+        let bound = file(0, &["savedata", "main"]).binding(slug("device"));
+        assert_eq!(why(save("3ds", vec![bound])), "files: is bound, though nothing binds a decrypted file");
+        assert_eq!(
+            why(save("3ds", vec![card(0).path(segments(&["card"]))])),
+            "card: has a `path`, though its role is the whole address"
+        );
+        assert_eq!(
+            why(save("3ds", vec![card(0).binding(slug("device"))])),
+            "card: is bound, though it plays in any 3DS"
+        );
+        let loose = sd(0, 16).path(segments(&["title", "00000001.sav"]));
+        assert_eq!(
+            why(save("3ds", vec![loose])),
+            "SD files: is not named from the SD card's root, `Nintendo 3DS`"
+        );
+        assert_eq!(
+            why(save(
+                "3ds",
+                vec![
+                    sd(0, 16)
+                        .binding(slug("account"))
+                        .bound_to(crate::model::BoundTo::default().account([1; 8]))
+                ]
+            )),
+            "SD files: is not bound to `device`"
+        );
+        assert_eq!(
+            why(save("3ds", vec![sd(0, 15)])),
+            "SD files: names a `device` other than the 16 bytes of an ID0"
+        );
+
+        for parts in
+            [vec![file(0, &["savedata", "main"]), card(1)], vec![sd(0, 16), file(1, &["savedata", "main"])]]
+        {
+            let first = parts[0].id;
+            assert_eq!(
+                refused(save("3ds", parts)).kind(),
+                &ErrorKind::ThreeDsFormsMixed { first, second: 1 }
+            );
+        }
+
+        // A role a later version adds is no form this one knows, and an `aux` part is in none.
+        let later = Part::new(1, [0]).role(slug("cloud"));
+        save("3ds", vec![file(0, &["savedata", "main"]), later]).validate().unwrap();
+        let system_save = Part::new(1, [0]).kind(PartKind::Aux).filename(path_of("00010011.sav"));
+        save("3ds", vec![card(0), system_save]).validate().unwrap();
+        // The rules are a 3DS save's: another system's part takes a role and no path as it likes.
+        save("gba", vec![Part::new(0, vec![0; 32_768]).role(slug("cartridge")).binding(slug("device"))])
+            .validate()
+            .unwrap();
+    }
+
+    #[test]
+    fn a_3ds_medium_needs_a_3ds_system() {
+        let medium =
+            || crate::model::Game::default().medium(crate::model::Medium::new(Slug::parse("3ds").unwrap()));
+        let save = |system: Option<&str>| Bundle {
+            header: Header::default().system(system.map(|s| Slug::parse(s).unwrap())).game(medium()),
+            parts: vec![Part::new(0, [0]).path(Path::new(["savedata", "main"]).unwrap())],
+            ..Bundle::default()
+        };
+        save(Some("3ds")).validate().unwrap();
+        save(Some("new-3ds")).validate().unwrap();
+        assert_eq!(
+            save(Some("gba")).validate().unwrap_err().kind(),
+            &ErrorKind::ThreeDsMediumOnAnotherSystem(Some("gba".into()))
+        );
+        let none = save(None).validate().unwrap_err();
+        assert_eq!(none.kind(), &ErrorKind::ThreeDsMediumOnAnotherSystem(None));
+        assert!(none.to_string().contains("names no system"), "{none}");
     }
 
     #[test]
