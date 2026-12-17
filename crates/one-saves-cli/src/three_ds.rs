@@ -243,7 +243,9 @@ fn join(root: &[String], path: &one_saves::Path) -> Result<one_saves::Path, Box<
 /// They keep a save archive's format beside its folder, as `00000001.metadata` beside
 /// `00000001`, and `extract` writes each archive's that way too. They keep an extdata archive's
 /// at the top of its folder, as `metadata`, which is read from there only in their own SD card.
-/// That file is theirs rather than the game's, so it is not carried as a file of the archive.
+/// That file is theirs rather than the game's, so it is not carried as a file of the archive. The
+/// `icon` beside it is the save's, the one the game gave the console when it created the extdata,
+/// so it is carried like any other file, as a PS2 save's `icon.sys` is.
 fn read_archive(dir: &Path, kind: ArchiveKind) -> Result<Archive, Box<dyn std::error::Error>> {
     let (mut files, empty) = walk(dir)?;
     let mut format = None;

@@ -183,6 +183,10 @@ fn an_emulators_archive_formats_go_into_the_bundle_and_back_out() {
     put(&root, &format!("{title}.metadata"), &citra_metadata(0x8_0000, 10, 12, 1));
     put(&root, &format!("{extdata}/user/progress.bin"), &[4; 8]);
     put(&root, &format!("{extdata}/metadata"), &citra_metadata(0x10_0000, 30, 40, 0));
+    // The icon the game handed the console when it created the extdata: the save's, as a PS2
+    // save's icon.sys is.
+    let icon = [b"SMDH".as_slice(), &[0x5A; 0x36BC]].concat();
+    put(&root, &format!("{extdata}/icon"), &icon);
     ok(&root, &["convert", &title, "--extdata", &extdata, "-o", "x.1saves"]);
 
     let bundle = Bundle::from_slice(&std::fs::read(root.join("x.1saves")).unwrap()).unwrap();
@@ -190,9 +194,10 @@ fn an_emulators_archive_formats_go_into_the_bundle_and_back_out() {
         bundle.parts.iter().map(|part| part.path.as_ref().unwrap().to_string()).collect();
     assert_eq!(
         paths,
-        ["savedata/main", "extdata/user/progress.bin"],
-        "the emulator's file is no file of the game's"
+        ["savedata/main", "extdata/icon", "extdata/user/progress.bin"],
+        "the emulator's metadata is no file of the save's, and the icon is one"
     );
+    assert_eq!(bundle.parts[1].payload, icon);
     let extension = bundle.header.extensions.get::<ThreeDs>().unwrap();
     let savedata =
         ThreeDsFormat { size: Some(0x8_0000), directories: 10, files: 12, duplicate_data: Some(true) };
@@ -211,6 +216,7 @@ fn an_emulators_archive_formats_go_into_the_bundle_and_back_out() {
     cleared[13..].fill(0);
     assert_eq!(std::fs::read(root.join("out/extdata.metadata")).unwrap(), cleared);
     assert!(!root.join("out/extdata/metadata").exists());
+    assert_eq!(std::fs::read(root.join("out/extdata/icon")).unwrap(), icon);
 
     // And a folder `extract` wrote is read back with the format beside it.
     ok(
