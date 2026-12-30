@@ -179,7 +179,7 @@ fn check_mgba(expected: &Mgba, bundle: &Bundle) {
     }
     let saves: Vec<_> = bundle.parts.iter().filter(|part| part.kind == PartKind::Save).collect();
     assert_eq!(saves.len(), 1, "{file}");
-    assert_eq!(saves[0].payload.as_slice().len(), expected.save, "{file}");
+    assert_eq!(saves[0].payload.len(), expected.save, "{file}");
 
     let mbc3 = bundle.header.extensions.get::<RtcMbc3>();
     match (expected.clock, mbc3) {
@@ -307,7 +307,7 @@ fn check_duckstation(expected: &DuckStation, bundle: &Bundle) {
     assert_eq!(state.slot, expected.slot, "{file}");
     let origin = if expected.slot.is_none() { Some(Origin::Auto) } else { None };
     assert_eq!(bundle.header.origin, origin, "{file}");
-    assert_eq!(state.payload.as_slice().len(), expected.data, "{file}: the data, inflated");
+    assert_eq!(state.payload.len(), expected.data, "{file}: the data, inflated");
 
     let screenshot =
         bundle.parts.iter().find(|part| part.kind == PartKind::Screenshot).expect("a screenshot");
@@ -380,7 +380,7 @@ fn check_retroarch(expected: &RetroArch, bundle: &Bundle) {
     assert_eq!(source.core.as_ref().map(Name::as_str), Some(expected.core), "{file}");
     let state = bundle.parts.iter().find(|part| part.kind == PartKind::State).expect("{file}: a state part");
     assert_eq!(state.slot, Some(expected.slot), "{file}");
-    assert_eq!(state.payload.as_slice().len(), expected.data, "{file}");
+    assert_eq!(state.payload.len(), expected.data, "{file}");
 }
 
 /// What RetroArch inflates an RZIP version 1 file to, or `None` for one it does not keep that way.

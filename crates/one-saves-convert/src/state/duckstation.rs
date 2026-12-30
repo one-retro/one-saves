@@ -415,7 +415,7 @@ mod tests {
             (&Some(Recorded::Known(72)), &Some(Recorded::Unknown))
         );
         assert_eq!(bundle.parts[0].slot, Some(3));
-        assert_eq!(bundle.parts[0].payload.as_slice().len(), 70_000, "the data, inflated");
+        assert_eq!(bundle.parts[0].payload.len(), 70_000, "the data, inflated");
         assert_eq!(bundle.parts[1].content_type.as_deref(), Some("image/png"));
     }
 

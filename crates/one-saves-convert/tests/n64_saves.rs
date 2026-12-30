@@ -116,7 +116,7 @@ fn a_note_is_named_by_its_serial_and_spelled_through_its_pak_s_table() {
             assert_eq!(note.slot, Some(0));
             assert_eq!(label(note), title);
             let save = Bundle::from_slice(&note.payload).expect("a save");
-            assert_eq!(save.parts[0].payload.as_slice().len(), pages * 256);
+            assert_eq!(save.parts[0].payload.len(), pages * 256);
         }
     }
 }
