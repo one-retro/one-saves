@@ -2,7 +2,7 @@
 
 use crate::{
     BAT_BLOCK, BAT_MIRROR_BLOCK, BLOCK, CHAIN_END, DIR_BLOCK, DIR_MIRROR_BLOCK, ENCODING_OFFSET, ENTRY_LEN,
-    Error, KNOWN_SIZES, MAP_OFFSET, MAX_ENTRIES, RESERVED_BLOCKS, Result, Save, checksum,
+    Error, KNOWN_SIZES, MAP_OFFSET, MAX_ENTRIES, RESERVED_BLOCKS, Result, Save, checksum, sign::sign,
     stamp_directory_checksum, stamp_table_checksum,
 };
 
@@ -10,7 +10,8 @@ use crate::{
 ///
 /// The directory, the allocation table, both their mirrors and every checksum are regenerated.
 /// Only a save entry's first block and block count are rewritten; the rest of it is the game's and
-/// comes through unchanged.
+/// comes through unchanged. So do a save's bytes, but for the system files F-Zero GX and Phantasy
+/// Star Online sign for the card they are on, which are signed for this one.
 #[derive(Debug, Clone, Default)]
 pub struct CardBuilder {
     saves: Vec<Save>,
@@ -79,6 +80,11 @@ impl CardBuilder {
             return Err(Error::Full { needed, available: blocks - RESERVED_BLOCKS });
         }
 
+        let header = match &self.header {
+            Some(area) if area.len() == BLOCK => area.clone(),
+            _ => default_header(blocks, self.shift_jis),
+        };
+
         let mut card = vec![0xFFu8; blocks * BLOCK];
         let mut directory = vec![0xFFu8; BLOCK];
         let mut table = vec![0u8; BLOCK];
@@ -107,6 +113,8 @@ impl CardBuilder {
             directory[slot * ENTRY_LEN..(slot + 1) * ENTRY_LEN].copy_from_slice(&entry);
 
             next_block += count;
+            let name = entry[0x08..0x28].split(|&byte| byte == 0).next().unwrap_or_default();
+            sign(name, &mut card[first * BLOCK..next_block * BLOCK], &header);
         }
 
         // The table's own head: an update counter, how many blocks are free, and the last one
@@ -120,10 +128,6 @@ impl CardBuilder {
         stamp_directory_checksum(&mut directory);
         stamp_table_checksum(&mut table);
 
-        let header = match &self.header {
-            Some(area) if area.len() == BLOCK => area.clone(),
-            _ => default_header(blocks, self.shift_jis),
-        };
         card[..BLOCK].copy_from_slice(&header);
         card[DIR_BLOCK * BLOCK..(DIR_BLOCK + 1) * BLOCK].copy_from_slice(&directory);
         card[DIR_MIRROR_BLOCK * BLOCK..(DIR_MIRROR_BLOCK + 1) * BLOCK].copy_from_slice(&directory);
@@ -134,7 +138,7 @@ impl CardBuilder {
 }
 
 /// The directory entry a save gets: its own, or one carrying its codes and filename.
-fn directory_entry(save: &Save) -> Vec<u8> {
+pub(crate) fn directory_entry(save: &Save) -> Vec<u8> {
     if !save.dirent.is_empty() {
         return save.dirent.clone();
     }
@@ -183,7 +187,7 @@ pub(crate) fn default_header(blocks: usize, shift_jis: bool) -> Vec<u8> {
 ///
 /// Each byte is the flash ID's plus the next step of a linear congruential generator seeded with
 /// the format time, as Dolphin and the console's own library both work it out.
-fn serial(format_time: u64, flash_id: [u8; 12]) -> [u8; 12] {
+pub(crate) fn serial(format_time: u64, flash_id: [u8; 12]) -> [u8; 12] {
     let step = |rand: u64| rand.wrapping_mul(0x41C6_4E6D).wrapping_add(0x3039) >> 16;
     let mut rand = format_time;
     let mut serial = [0u8; 12];

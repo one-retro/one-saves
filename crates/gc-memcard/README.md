@@ -11,6 +11,19 @@ for save in card.saves() {
 }
 ```
 
+## One save, on its own
+
+A save also travels without a card, as a `.gci`: its 64-byte directory entry, then its blocks.
+Dolphin keeps a folder of them in place of a card, and most card managers export one. `read_gci`
+reads one into a `Save` a `CardBuilder` can file onto a card, and `write_gci` writes one.
+
+```rust,no_run
+use gc_memcard::{CardBuilder, read_gci};
+
+let save = read_gci(&std::fs::read("01-GALE-SuperSmashBros0110290334.gci")?)?;
+let card = CardBuilder::new().add(save).build()?;
+```
+
 ## The layout
 
 A card is 8 KiB blocks, big-endian throughout, in one of six sizes from 64 to 2048 blocks.
@@ -37,6 +50,11 @@ that reads back fine in one implementation and nowhere else.
 `MemoryCard::parse` keeps each save's 64-byte directory entry verbatim. `CardBuilder` regenerates
 the directory, the allocation table, both their mirrors and every checksum, and rewrites only the
 entry's first block and block count.
+
+A save's bytes come through unchanged, but for the two games that sign a file for the card it is on
+and refuse it on any other: F-Zero GX's `f_zero.dat`, and Phantasy Star Online's `PSO_SYSTEM` and
+`PSO3_SYSTEM`. `CardBuilder` signs those for the card it writes, as Dolphin does on every copy. One
+already signed for that card is left as it was.
 
 A card's **data** capacity is its size minus the five blocks structure takes — never the length of
 an image of it.

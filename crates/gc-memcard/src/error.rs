@@ -12,6 +12,8 @@ pub enum Error {
     NotAMemoryCard,
     /// The image is structurally broken in a way that is not recoverable by guessing.
     Corrupt(String),
+    /// A file is not one save on its own, or not a whole one.
+    NotAGci(String),
     /// The saves do not fit on a card.
     Full {
         /// How many blocks they need.
@@ -38,6 +40,7 @@ impl fmt::Display for Error {
             ),
             Error::NotAMemoryCard => f.write_str("neither the directory nor its mirror checksums"),
             Error::Corrupt(why) => write!(f, "this card is corrupt: {why}"),
+            Error::NotAGci(why) => write!(f, "not a GCI: {why}"),
             Error::Full { needed, available } => {
                 write!(f, "these saves need {needed} blocks and the card has {available}")
             }

@@ -27,14 +27,26 @@
 //! [`MemoryCard::parse`] keeps each save's 64-byte directory entry verbatim. [`CardBuilder`]
 //! regenerates the directory, the allocation table, both their mirrors and every checksum, and
 //! rewrites only the entry's first block and block count.
+//!
+//! A save's bytes come through unchanged but for the two games that sign theirs for the card they
+//! are on, F-Zero GX and Phantasy Star Online: their system files are signed again for the card
+//! being written, without which the game refuses them. On the card it came off that changes nothing.
+//!
+//! # One save on its own
+//!
+//! A `.gci` is one save outside a card, its directory entry and then its blocks. [`read_gci`] reads
+//! one into a [`Save`] a [`CardBuilder`] can file onto a card, and [`write_gci`] writes one.
 
 #![forbid(unsafe_code)]
 
 mod build;
 mod error;
+mod gci;
+mod sign;
 
 pub use build::CardBuilder;
 pub use error::{Error, Result};
+pub use gci::{is_same_save, read_gci, write_gci};
 
 /// One block: the unit the allocation table counts and a save occupies.
 pub const BLOCK: usize = 8192;
@@ -200,6 +212,22 @@ pub struct Save {
     pub data: Vec<u8>,
 }
 
+impl Save {
+    /// The save a 64-byte directory entry names, holding `data`.
+    fn from_entry(slot: usize, entry: &[u8], data: Vec<u8>) -> Self {
+        let field = &entry[8..8 + 32];
+        let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
+        Save {
+            slot,
+            game_code: ascii(&entry[0..4]),
+            maker_code: ascii(&entry[4..6]),
+            filename: String::from_utf8_lossy(&field[..end]).into_owned(),
+            dirent: entry.to_vec(),
+            data,
+        }
+    }
+}
+
 /// A parsed memory card image.
 #[derive(Debug, Clone)]
 pub struct MemoryCard {
@@ -269,20 +297,7 @@ impl MemoryCard {
             let chain = follow_chain(table, first, count, blocks)?;
             let data = chain.iter().flat_map(|&b| block(bytes, b)).copied().collect();
 
-            let filename = {
-                let field = &entry[8..8 + 32];
-                let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
-                String::from_utf8_lossy(&field[..end]).into_owned()
-            };
-
-            saves.push(Save {
-                slot,
-                game_code: ascii(&entry[0..4]),
-                maker_code: ascii(&entry[4..6]),
-                filename,
-                dirent: entry.to_vec(),
-                data,
-            });
+            saves.push(Save::from_entry(slot, entry, data));
         }
         Ok(MemoryCard { image: bytes.to_vec(), saves, blocks })
     }
