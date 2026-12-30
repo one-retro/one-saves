@@ -453,6 +453,23 @@ pub enum ErrorKind {
     /// A save whose game has a `3ds` medium named a system other than `3ds` or `new-3ds`, or none.
     ThreeDsMediumOnAnotherSystem(Option<String>),
 
+    /// A `save` part of a Wii save broke a rule of the form it is in.
+    WiiPart(&'static str),
+
+    /// A Wii save held an export beside a part in the files form, or beside another export.
+    ///
+    /// Each is a whole save on its own, so a consumer would hold two copies of one save and
+    /// nothing saying which is current.
+    WiiSaveTwice {
+        /// The `id` of the first of the two parts.
+        first: u64,
+        /// The `id` of the second.
+        second: u64,
+    },
+
+    /// A save whose game has a `wii` medium named a system other than `wii`, or none.
+    WiiMediumOnAnotherSystem(Option<String>),
+
     /// A `bundle` part's payload did not decode as a bundle.
     NestedPayloadNotABundle(Box<Error>),
 
@@ -717,6 +734,16 @@ impl fmt::Display for ErrorKind {
             ErrorKind::ThreeDsMediumOnAnotherSystem(system) => match system {
                 Some(system) => write!(f, "names `{system}`, though its game's medium is a 3DS one"),
                 None => f.write_str("names no system, though its game's medium is a 3DS one"),
+            },
+            ErrorKind::WiiPart(why) => write!(f, "a part of a Wii save {why}"),
+            ErrorKind::WiiSaveTwice { first, second } => write!(
+                f,
+                "parts {first} and {second} hold one Wii save twice: an export never sits beside the \
+                 save's files or another export"
+            ),
+            ErrorKind::WiiMediumOnAnotherSystem(system) => match system {
+                Some(system) => write!(f, "names `{system}`, though its game's medium is a Wii one"),
+                None => f.write_str("names no system, though its game's medium is a Wii one"),
             },
             ErrorKind::NestedPayloadNotABundle(source) => {
                 write!(f, "carries kind `bundle` but its payload is not one: {source}")

@@ -1534,7 +1534,7 @@ impl Part {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BoundTo {
-    /// Key 0, the console's identifier, such as a Wii's console ID.
+    /// Key 0, the console's identifier, such as a 3DS's ID0.
     pub device: Option<Vec<u8>>,
     /// Key 1, the account's identifier, such as a PSN account ID.
     pub account: Option<Vec<u8>>,

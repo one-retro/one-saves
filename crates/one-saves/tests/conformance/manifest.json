@@ -1,11 +1,11 @@
 {
   "corpus": "Universal Saves Format conformance cases",
-  "spec_version": "0.13",
+  "spec_version": "0.14",
   "generated_from": "test/bundles.js",
   "counts": {
-    "valid": 85,
+    "valid": 93,
     "round-trip": 18,
-    "invalid": 258
+    "invalid": 266
   },
   "cases": [
     {
@@ -103,7 +103,7 @@
       "name": "binding",
       "expect": "valid",
       "file": "valid/binding.cbor",
-      "sha256": "1fb47e1c08a1744287c893c309cd3fe4601a876d14d2474f05d59cf52641366c",
+      "sha256": "fce1331850ebf9b84f0d8840e020f1c274dbc0b8fd97266cd9cd6c472465bc02",
       "note": "A save the console bound to itself. The bytes are valid and worth keeping, and they will not restore to another console, which is the one thing a consumer cannot work out from the payload."
     },
     {
@@ -266,6 +266,62 @@
       "file": "valid/3ds-card-and-sd-files.cbor",
       "sha256": "e9a2e183c5690c44309383b2b04ef9ec2e9c1bcaa3795164ef2c88b2a14ebdba",
       "note": "What a console that runs no homebrew gives up for a card game: the card's save memory, which plays in any 3DS, beside the encrypted extdata its SD card holds, which opens only on the console whose ID0 it names."
+    },
+    {
+      "name": "wii-files",
+      "expect": "valid",
+      "file": "valid/wii-files.cbor",
+      "sha256": "018743672d6f6fe40881c8752b8ec2710d3b25c2eaae5cd03c30712f80d84767",
+      "note": "A Wii save in the files form: each file of the title's directory a part, named by its path there, with no role. The permissions ride on the header, with the directories, one of them empty. The title ID is the game's."
+    },
+    {
+      "name": "wii-virtual-console-files",
+      "expect": "valid",
+      "file": "valid/wii-virtual-console-files.cbor",
+      "sha256": "5673c70c55dc2861b71979533bf6d8f0e322662a52d44a567390713a874f4c80",
+      "note": "A Virtual Console title's files, one of them in a directory: a `wii` save, since a Wii is what loads them. The producer read no permissions, and there is no empty directory, so the header says nothing of either."
+    },
+    {
+      "name": "wii-export",
+      "expect": "valid",
+      "file": "valid/wii-export.cbor",
+      "sha256": "73f368578c83be921e0faab17f2427ba7168671c8f9ceffa8f34f2df78ad0cd5",
+      "note": "A Wii save as its console exports it to an SD card: one file, encrypted under a key every Wii shares, so nothing binds it."
+    },
+    {
+      "name": "wii-files-with-a-file-on-sd",
+      "expect": "valid",
+      "file": "valid/wii-files-with-a-file-on-sd.cbor",
+      "sha256": "d883ce307cb6ef507b4b39a383345fc9142407ad91e27b630a4fa0b4fed3e79f",
+      "note": "A game that keeps files of its own on the SD card. They are no export, so they sit beside the files from NAND, and as well beside an export."
+    },
+    {
+      "name": "wii-export-with-a-file-on-sd",
+      "expect": "valid",
+      "file": "valid/wii-export-with-a-file-on-sd.cbor",
+      "sha256": "46c47446d166fe2b2292689ed5ca414c730fed096868ddaaf93b44b56dd033b1",
+      "note": "A game that keeps files of its own on the SD card. They are no export, so they sit beside the files from NAND, and as well beside an export."
+    },
+    {
+      "name": "wii-file-bound-by-its-game",
+      "expect": "valid",
+      "file": "valid/wii-file-bound-by-its-game.cbor",
+      "sha256": "47f34b19bf09110c95bdb4e1c34113774f667cf36bab3d8c932241a743f8fa93",
+      "note": "The console binds no file in the files form, but a game can tie one of its own to the console it runs on."
+    },
+    {
+      "name": "wii-nand-as-a-collection",
+      "expect": "valid",
+      "file": "valid/wii-nand-as-a-collection.cbor",
+      "sha256": "2a680d5f483698800693e054f6a24a90605e8ae56948191bc6b10b783881fb05",
+      "note": "A Wii's NAND, split: a save for each title, and one more for the files that belong to none. A collection holds nothing but bundles, so those files are `aux` parts of a save with no game, each named by its path in the NAND."
+    },
+    {
+      "name": "state-with-a-wii-medium",
+      "expect": "valid",
+      "file": "valid/state-with-a-wii-medium.cbor",
+      "sha256": "400862efc5ac6fe94ce206b7758158baab04a8996f2773760c014e38fbc59a68",
+      "note": "A state of a Wii game. That a `wii` medium goes with the system `wii` is a rule about saves, and a state's game carries the medium as any other does."
     },
     {
       "name": "saturn-backup",
@@ -642,7 +698,7 @@
       "name": "binding-unknown",
       "expect": "round-trip",
       "file": "round-trip/binding-unknown.cbor",
-      "sha256": "67df7545d74f51d3130671c00674ed725502290009bc082e35beea60b52fabf0",
+      "sha256": "7c66008cf08eeec0490a674cd80a0e576b2eb1f4c69670c0fe66571d345310e0",
       "note": "A new name in each of the other lists the spec owns. A kind the decoder does not know is handled as `aux`; the rest are labels it carries."
     },
     {
@@ -1638,7 +1694,7 @@
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/bound-to-without-binding.cbor",
-      "sha256": "481ec4e4778d28ad490cbfb39f264ae93f243fa2caf9ba812e48c46287506451",
+      "sha256": "c2d572040000a7acf211ebbf078d7bf1af2bca7e287265a81f2d6fdf9beb96db",
       "note": "`bound_to` comes only with `binding`, and holds only the identifiers its value names: a console's for `device`, never an account's."
     },
     {
@@ -1646,7 +1702,7 @@
       "expect": "invalid",
       "rejected_by": "schema",
       "file": "invalid/bound-to-naming-another-target.cbor",
-      "sha256": "db0bc16150d26cf87c753b67f212b80e94c93e00803f52eb73f8a5131ea54f8d",
+      "sha256": "4b052b652e285151d4dfaca5e573c0d9cbeb11ccd2b9a00b2b8205fbddc4b6f8",
       "note": "`bound_to` comes only with `binding`, and holds only the identifiers its value names: a console's for `device`, never an account's."
     },
     {
@@ -2688,6 +2744,70 @@
       "file": "invalid/3ds-sd-files-device-not-16-bytes.cbor",
       "sha256": "b85f529b9c47bb25f960e2ba8df88db37fb28bd9837b123a32d32d10898a1e86",
       "note": "A file off a console's SD card is bound to that console, by the 16 bytes of its ID0, and named from the card's root."
+    },
+    {
+      "name": "wii-files-beside-an-export",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/wii-files-beside-an-export.cbor",
+      "sha256": "0e7f62969c2fa1898fb62775787c53c4ac4979468699446b642f98bb79e3ca44",
+      "note": "A Wii save holds its files or one export, never both and never two: a consumer would hold two copies of one save and nothing saying which is current."
+    },
+    {
+      "name": "wii-two-exports",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/wii-two-exports.cbor",
+      "sha256": "33f613eb76eeaf3b33328f35741cddd173496e30bee5fe56b0d1a9c798678389",
+      "note": "A Wii save holds its files or one export, never both and never two: a consumer would hold two copies of one save and nothing saying which is current."
+    },
+    {
+      "name": "wii-medium-on-a-gc-save",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/wii-medium-on-a-gc-save.cbor",
+      "sha256": "777002ad4c8275256381a01b3aefb5d4df39cb700ce8ce714934b899916a024d",
+      "note": "A game whose medium is a Wii title is a Wii game, so its save names `wii`: not another system, and not none."
+    },
+    {
+      "name": "wii-medium-with-no-system",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/wii-medium-with-no-system.cbor",
+      "sha256": "b008da77713e9b99a7228489cb459eb18f0ffb6fca0d91b7bf593d38a7130473",
+      "note": "A game whose medium is a Wii title is a Wii game, so its save names `wii`: not another system, and not none."
+    },
+    {
+      "name": "wii-file-without-a-path",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/wii-file-without-a-path.cbor",
+      "sha256": "feb8e29370f37ad24faf3e96918b6dee0530cfb77d65100f500fb6722857e71d",
+      "note": "Every file of a Wii save is one of several on a file system, so it names its place there, from NAND or from the SD card."
+    },
+    {
+      "name": "wii-sd-file-without-a-path",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/wii-sd-file-without-a-path.cbor",
+      "sha256": "8f3eeb21d19396e4dfb80ef6fde138b7e89a581f6d8ce62b2ae4a67a56720112",
+      "note": "Every file of a Wii save is one of several on a file system, so it names its place there, from NAND or from the SD card."
+    },
+    {
+      "name": "wii-file-with-the-role-internal",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/wii-file-with-the-role-internal.cbor",
+      "sha256": "7d16539eb79ee51285cf6ac181d6f697e77c28a84bcfd21d2aa2e70a2a87cd8b",
+      "note": "The NAND is storage built into the console, and a file from it still takes no role. `internal` would put it in neither form."
+    },
+    {
+      "name": "wii-export-bound",
+      "expect": "invalid",
+      "rejected_by": "structure",
+      "file": "invalid/wii-export-bound.cbor",
+      "sha256": "a8507a57286753c0f23fde9df0ba35681a8890f74be2d066957d854a26b45aee",
+      "note": "Every Wii accepts an export, whichever console signed it, so nothing binds it."
     },
     {
       "name": "nds-card-wrong-size",

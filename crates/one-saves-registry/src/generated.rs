@@ -3904,7 +3904,7 @@ pub(crate) static ROLES: [Role; 7] = [
     },
     Role {
         name: "internal",
-        description: "Save storage built into the console itself, as distinct from anything removable: a Wii's NAND included.",
+        description: "Save storage built into the console itself, as distinct from anything removable.",
         common: true,
         systems: &["sega-cd", "saturn", "pcenginecd", "neogeo", "neogeo-cd", "ps3", "psp", "psvita"],
     },

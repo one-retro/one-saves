@@ -372,6 +372,8 @@ struct Across {
     /// The `id` of the first part of a 3DS save in the files form, and of the first in either
     /// other form.
     three_ds: (Option<u64>, Option<u64>),
+    /// The `id` of the first part of a Wii save in the files form, and of its export.
+    wii: (Option<u64>, Option<u64>),
     /// Whether the header's `game` hashes the ROM, which an excerpt is of.
     rom_hashes: bool,
     /// The excerpts gone by.
@@ -422,6 +424,7 @@ impl Across {
             cartridge: None,
             area: false,
             three_ds: (None, None),
+            wii: (None, None),
             rom_hashes: header.game.as_ref().is_some_and(|game| !game.rom_hashes.is_empty()),
             excerpts: Excerpts::default(),
         }
@@ -558,6 +561,10 @@ impl Across {
             self.three_ds_part(part, path)?;
         }
 
+        if self.shape == Shape::Save && self.system.as_deref() == Some("wii") && part.kind == PartKind::Save {
+            self.wii_part(part, path)?;
+        }
+
         // A DS save names no chip, so its length says which: one of the eight a card carries.
         if self.shape == Shape::Save
             && self.system.as_deref() == Some("nds")
@@ -638,6 +645,65 @@ impl Across {
         }
         Ok(())
     }
+}
+
+impl Across {
+    /// Checks a `save` part of a Wii save against the form it is in, and against the parts before
+    /// it: an export never sits beside the save's files or another export.
+    ///
+    /// No role is a file of the title's directory in NAND, and `sd` a file on the SD card, which is
+    /// an export where its path is the one the console gives an export. A file a game keeps on the
+    /// card for itself sits beside either form. A role a later version adds is left alone.
+    fn wii_part(&mut self, part: &Part, path: &str) -> Result<(), Error> {
+        let sd = match part.role.as_ref().map(Slug::as_str) {
+            None => false,
+            Some("sd") => true,
+            Some("internal") => {
+                return Err(Error::at(
+                    format!("{path}.role"),
+                    ErrorKind::WiiPart("has the role `internal`, though a file from NAND takes no role"),
+                ));
+            }
+            Some(_) => return Ok(()),
+        };
+        let Some(file) = &part.path else {
+            return Err(Error::at(path, ErrorKind::WiiPart("has no `path`")));
+        };
+        let export = sd && is_wii_export(file);
+        if export && part.binding.is_some() {
+            return Err(Error::at(
+                format!("{path}.binding"),
+                ErrorKind::WiiPart("is an export and is bound, though every Wii accepts one"),
+            ));
+        }
+        if sd && !export {
+            return Ok(());
+        }
+
+        let (files, exports) = &mut self.wii;
+        // Files sit beside each other and an export beside nothing, so an export is held against
+        // both and a file against the export alone.
+        let twice = if export { files.or(*exports) } else { *exports };
+        if let Some(first) = twice {
+            return Err(Error::at(path, ErrorKind::WiiSaveTwice { first, second: part.id }));
+        }
+        (if export { exports } else { files }).get_or_insert(part.id);
+        Ok(())
+    }
+}
+
+/// Whether a file on a Wii's SD card is the export of a save, which its path says and nothing else
+/// does: `private/wii/title/<code>/data.bin`, where the code is the title's four characters.
+fn is_wii_export(path: &Path) -> bool {
+    matches!(
+        path.segments(),
+        [private, wii, title, code, data]
+            if private == "private"
+                && wii == "wii"
+                && title == "title"
+                && code.chars().count() == 4
+                && data == "data.bin"
+    )
 }
 
 /// The form a part of a 3DS save is in, which its role says.
@@ -1192,19 +1258,20 @@ fn check_header(header: &Header) -> Result<(), Error> {
         Shape::Save => {
             forbid(header.card.is_some(), "card")?;
             forbid_taking(true)?;
-            // A game on a 3DS card or title is a 3DS game, so its save says so.
+            // A game on a 3DS card or title is a 3DS game, and one whose medium is a Wii title a
+            // Wii game, so its save says so.
             let system = header.system.as_ref().map(Slug::as_str);
-            if header
-                .game
-                .as_ref()
-                .and_then(|game| game.medium.as_ref())
-                .is_some_and(|m| m.kind.as_str() == "3ds")
-                && !matches!(system, Some("3ds" | "new-3ds"))
-            {
-                return Err(Error::at(
-                    "header.system",
-                    ErrorKind::ThreeDsMediumOnAnotherSystem(system.map(str::to_owned)),
-                ));
+            let medium = header.game.as_ref().and_then(|game| game.medium.as_ref());
+            let named = || system.map(str::to_owned);
+            let refused = match medium.map(|medium| medium.kind.as_str()) {
+                Some("3ds") if !matches!(system, Some("3ds" | "new-3ds")) => {
+                    Some(ErrorKind::ThreeDsMediumOnAnotherSystem(named()))
+                }
+                Some("wii") if system != Some("wii") => Some(ErrorKind::WiiMediumOnAnotherSystem(named())),
+                _ => None,
+            };
+            if let Some(kind) = refused {
+                return Err(Error::at("header.system", kind));
             }
         }
         // A state loads only into the core that took it, so its `source` is where it can go and
@@ -2618,6 +2685,89 @@ mod tests {
         let none = save(None).validate().unwrap_err();
         assert_eq!(none.kind(), &ErrorKind::ThreeDsMediumOnAnotherSystem(None));
         assert!(none.to_string().contains("names no system"), "{none}");
+    }
+
+    #[test]
+    fn a_wii_save_holds_its_files_or_one_export() {
+        let slug = |text: &str| Slug::parse(text).unwrap();
+        let save = |system: &str, parts: Vec<Part>| Bundle {
+            header: Header::default().system(slug(system)),
+            parts,
+            ..Bundle::default()
+        };
+        let segments = |segments: &[&str]| Path::new(segments.iter().copied()).unwrap();
+        let file = |id: u64, name: &str| Part::new(id, [0]).path(segments(&[name]));
+        let sd = |id: u64, path: &[&str]| Part::new(id, [0]).role(slug("sd")).path(segments(path));
+        let export = |id: u64, code: &str| sd(id, &["private", "wii", "title", code, "data.bin"]);
+        let stage = |id: u64| sd(id, &["private", "wii", "app", "RSBE", "st", "st_080105_0000.bin"]);
+        let refused = |parts: Vec<Part>| save("wii", parts).validate().unwrap_err();
+
+        save("wii", vec![file(0, "banner.bin"), file(1, "GameData.bin"), stage(2)]).validate().unwrap();
+        save("wii", vec![export(0, "RMGE"), stage(1)]).validate().unwrap();
+        save("wii", vec![stage(0), export(1, "RMGE")]).validate().unwrap();
+        // The console binds no file from NAND, but a game can tie one of its own to the console.
+        save("wii", vec![file(0, "save.dat").binding(slug("device"))]).validate().unwrap();
+
+        let why = |parts: Vec<Part>| {
+            let error = refused(parts);
+            match error.kind() {
+                ErrorKind::WiiPart(why) => (*why).to_owned(),
+                other => panic!("refused for {other:?}"),
+            }
+        };
+        assert_eq!(why(vec![Part::new(0, [0])]), "has no `path`");
+        assert_eq!(why(vec![Part::new(0, [0]).role(slug("sd"))]), "has no `path`");
+        assert_eq!(
+            why(vec![file(0, "banner.bin").role(slug("internal"))]),
+            "has the role `internal`, though a file from NAND takes no role"
+        );
+        assert_eq!(
+            why(vec![export(0, "RMGE").binding(slug("device"))]),
+            "is an export and is bound, though every Wii accepts one"
+        );
+
+        for parts in [
+            vec![file(0, "banner.bin"), export(1, "RMGE")],
+            vec![export(0, "RMGE"), file(1, "banner.bin")],
+            vec![export(0, "RMGE"), export(1, "RMGP")],
+        ] {
+            assert_eq!(refused(parts).kind(), &ErrorKind::WiiSaveTwice { first: 0, second: 1 });
+        }
+
+        // Only the console's own path makes a file an export. One the game keeps elsewhere on the
+        // card, whatever its name, sits beside the save's files and can be bound.
+        let other = sd(1, &["private", "wii", "title", "RMGE", "other.bin"]).binding(slug("device"));
+        save("wii", vec![file(0, "banner.bin"), other]).validate().unwrap();
+        save("wii", vec![file(0, "banner.bin"), sd(1, &["backup", "data.bin"])]).validate().unwrap();
+
+        // A role a later version adds is no form this one knows, and an `aux` part is in none.
+        save("wii", vec![export(0, "RMGE"), Part::new(1, [0]).role(slug("cloud"))]).validate().unwrap();
+        let settings = Part::new(0, [0]).kind(PartKind::Aux).filename(path_of("SYSCONF"));
+        save("wii", vec![settings]).validate().unwrap();
+        // The rules are a Wii save's: another system's part takes the same role and no path.
+        save("sega-cd", vec![Part::new(0, vec![0; 8192]).role(slug("internal"))]).validate().unwrap();
+    }
+
+    #[test]
+    fn a_wii_medium_needs_the_wii_system() {
+        let game =
+            || crate::model::Game::default().medium(crate::model::Medium::new(Slug::parse("wii").unwrap()));
+        let save = |system: Option<&str>| Bundle {
+            header: Header::default().system(system.map(|s| Slug::parse(s).unwrap())).game(game()),
+            parts: vec![Part::new(0, [0]).path(path_of("banner.bin"))],
+            ..Bundle::default()
+        };
+        save(Some("wii")).validate().unwrap();
+        for system in [Some("gc"), None] {
+            assert_eq!(
+                save(system).validate().unwrap_err().kind(),
+                &ErrorKind::WiiMediumOnAnotherSystem(system.map(str::to_owned))
+            );
+        }
+        // The rule is about saves. A state's game carries the medium as any other does.
+        let mut state = state_of(vec![state_part(0)]);
+        state.header.game = Some(game());
+        state.validate().unwrap();
     }
 
     #[test]

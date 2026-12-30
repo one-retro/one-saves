@@ -70,10 +70,18 @@ impl Noise {
 #[cfg(feature = "medium")]
 #[track_caller]
 pub(crate) fn conforms(medium: &one_saves::Medium) {
-    use one_saves::{Bundle, Game, Header, Part};
+    use one_saves::{Bundle, Game, Header, Part, Path, Slug};
 
-    let bundle =
-        Bundle::new(Header::default().game(Game::default().medium(medium.clone())), vec![Part::new(0, [0])]);
+    // A save whose game has a `wii` medium names the Wii, which makes its part one file of the
+    // title's directory. No other kind here ties the save down.
+    let wii = medium.kind.as_str() == "wii";
+    let system = wii.then(|| Slug::parse("wii").expect("a slug"));
+    let mut part = Part::new(0, [0]);
+    if wii {
+        part = part.path(Path::name("banner.bin").expect("a path"));
+    }
+    let header = Header::default().system(system).game(Game::default().medium(medium.clone()));
+    let bundle = Bundle::new(header, vec![part]);
     if let Err(error) = bundle.validate() {
         panic!("{medium:?} is not a medium the format takes: {error}");
     }

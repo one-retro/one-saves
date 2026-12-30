@@ -230,7 +230,7 @@ pub const EXTENSION: &str = "1saves";
 pub const MEDIA_TYPE: &str = "application/vnd.1saves+cbor";
 
 /// The version of the specification this crate implements.
-pub const SPEC_VERSION: &str = "0.13";
+pub const SPEC_VERSION: &str = "0.14";
 
 /// How long a path's segments may run together, in bytes: [`Path::MAX_LEN`].
 ///

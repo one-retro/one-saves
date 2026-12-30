@@ -1,5 +1,5 @@
 ; ============================================================================
-; wii - a Wii disc, as a game map's `medium`
+; wii - a Wii disc or a downloaded title, as a game map's `medium`
 ;
 ; A kind defined by these specifications. The root here is the `medium` map,
 ; not a bundle. The format's own schema checks keys 0 to 2 and leaves the rest
@@ -13,12 +13,12 @@ medium = {
   ? 2 => any,             ; clock - the format's own schema checks it
   ? 8 => filled-text,     ; title         - $020
   ? 9 => game-code,       ; game_code     - $000, "RMGE"
-  ? 10 => maker,          ; maker         - $004, "01"
+  ? 10 => maker,          ; maker         - $004, or $198 of a download's TMD, "01"
   ? 11 => 1..256,         ; disc          - $006, counted from 1
   ? 12 => uint .le 255,   ; version       - $007
-  ? 13 => region,         ; region        - $4E000
-  ? 14 => uint,           ; title_id      - the game partition's TMD
-  ? 15 => uint .le 65535, ; title_version - the game partition's TMD
+  ? 13 => region,         ; region        - $4E000, or $19C of a download's TMD
+  ? 14 => uint,           ; title_id      - the title's TMD
+  ? 15 => uint .le 65535, ; title_version - the title's TMD
   ? 16 => uint .le 255,   ; ios           - the IOS the TMD asks for
   * reverse-dns => any,
 }
