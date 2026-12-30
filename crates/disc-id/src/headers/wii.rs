@@ -9,10 +9,13 @@
 //! and the TMD are plain, though the data after them is encrypted, so [`WiiTmd`] reads without a
 //! key. Everything is big-endian. The input is the disc's bytes from offset 0.
 //!
+//! A title the console downloads has a TMD and no disc. [`WiiTmd::parse`] reads one on its own.
+//!
 //! [wiibrew](https://wiibrew.org/wiki/Wii_disc) describes the layout and the
 //! [TMD](https://wiibrew.org/wiki/Title_metadata).
 
 use super::HeaderReader;
+use super::gc::DiscRegion;
 
 /// The magic word at $018 that makes a disc a Wii's.
 const WII_MAGIC: u32 = 0x5D1C_9EA3;
@@ -61,7 +64,7 @@ impl WiiRegion {
     }
 }
 
-/// The TMD at the start of a Wii disc's game partition, all of it.
+/// The TMD at the start of a Wii disc's game partition, or a downloaded title's own, all of it.
 ///
 /// ```
 /// use disc_id::headers::{HeaderReader, wii::WiiTmd};
@@ -190,56 +193,7 @@ impl HeaderReader for WiiTmd {
         let size = usize::try_from(be32(file, start.checked_add(TICKET)?)?).ok()?;
         let tmd_offset = u64::from(be32(file, start.checked_add(TICKET + 4)?)?) << 2;
         let at = start.checked_add(usize::try_from(tmd_offset).ok()?)?;
-        let t = file.get(at..at.checked_add(size)?)?;
-        if t.len() < TMD_HEADER || be32(t, 0)? != RSA_2048 {
-            return None;
-        }
-        let be16 = |at: usize| u16::from_be_bytes([t[at], t[at + 1]]);
-        let be64 = |at: usize| u64::from_be_bytes(t[at..at + 8].try_into().unwrap_or_default());
-        let content_count = be16(0x1DE);
-        let end = TMD_HEADER + CONTENT * usize::from(content_count);
-        let contents = t
-            .get(TMD_HEADER..end)?
-            .as_chunks::<CONTENT>()
-            .0
-            .iter()
-            .map(|c| TmdContent {
-                id: u32::from_be_bytes([c[0], c[1], c[2], c[3]]),
-                index: u16::from_be_bytes([c[4], c[5]]),
-                content_type: u16::from_be_bytes([c[6], c[7]]),
-                size: u64::from_be_bytes(c[8..16].try_into().unwrap_or_default()),
-                hash: c[16..].try_into().unwrap_or_default(),
-            })
-            .collect();
-        Some(WiiTmd {
-            partition,
-            tmd_offset,
-            signature_type: be32(t, 0)?,
-            signature: Box::new(t[4..0x104].try_into().ok()?),
-            signature_padding: t[0x104..0x140].try_into().ok()?,
-            issuer: t[0x140..0x180].try_into().ok()?,
-            version: t[0x180],
-            ca_crl_version: t[0x181],
-            signer_crl_version: t[0x182],
-            vwii: t[0x183],
-            system_version: be64(0x184),
-            title_id: be64(0x18C),
-            title_type: be32(t, 0x194)?,
-            group_id: be16(0x198),
-            zero: be16(0x19A),
-            region: be16(0x19C),
-            ratings: t[0x19E..0x1AE].try_into().ok()?,
-            reserved_1ae: t[0x1AE..0x1BA].try_into().ok()?,
-            ipc_mask: t[0x1BA..0x1C6].try_into().ok()?,
-            reserved_1c6: t[0x1C6..0x1D8].try_into().ok()?,
-            access_rights: be32(t, 0x1D8)?,
-            title_version: be16(0x1DC),
-            content_count,
-            boot_index: be16(0x1E0),
-            minor_version: be16(0x1E2),
-            contents,
-            trailing: t[end..].to_vec(),
-        })
+        Some(WiiTmd { partition, tmd_offset, ..WiiTmd::parse(file.get(at..at.checked_add(size)?)?)? })
     }
 
     fn offset(&self) -> u64 {
@@ -280,6 +234,71 @@ impl HeaderReader for WiiTmd {
 }
 
 impl WiiTmd {
+    /// A TMD on its own, which is what a title the console downloads has: `title.tmd` in the
+    /// `content` directory of its place in the NAND. [`partition`](Self::partition) and
+    /// [`tmd_offset`](Self::tmd_offset) are 0, as there is no disc for them to be places on.
+    ///
+    /// The bytes are the TMD's alone, with whatever certificates follow it kept as
+    /// [`trailing`](Self::trailing). `None` for one not signed with RSA-2048 or cut short.
+    #[must_use]
+    pub fn parse(t: &[u8]) -> Option<WiiTmd> {
+        if t.len() < TMD_HEADER || be32(t, 0)? != RSA_2048 {
+            return None;
+        }
+        let be16 = |at: usize| u16::from_be_bytes([t[at], t[at + 1]]);
+        let be64 = |at: usize| u64::from_be_bytes(t[at..at + 8].try_into().unwrap_or_default());
+        let content_count = be16(0x1DE);
+        let end = TMD_HEADER + CONTENT * usize::from(content_count);
+        let contents = t
+            .get(TMD_HEADER..end)?
+            .as_chunks::<CONTENT>()
+            .0
+            .iter()
+            .map(|c| TmdContent {
+                id: u32::from_be_bytes([c[0], c[1], c[2], c[3]]),
+                index: u16::from_be_bytes([c[4], c[5]]),
+                content_type: u16::from_be_bytes([c[6], c[7]]),
+                size: u64::from_be_bytes(c[8..16].try_into().unwrap_or_default()),
+                hash: c[16..].try_into().unwrap_or_default(),
+            })
+            .collect();
+        Some(WiiTmd {
+            partition: 0,
+            tmd_offset: 0,
+            signature_type: be32(t, 0)?,
+            signature: Box::new(t[4..0x104].try_into().ok()?),
+            signature_padding: t[0x104..0x140].try_into().ok()?,
+            issuer: t[0x140..0x180].try_into().ok()?,
+            version: t[0x180],
+            ca_crl_version: t[0x181],
+            signer_crl_version: t[0x182],
+            vwii: t[0x183],
+            system_version: be64(0x184),
+            title_id: be64(0x18C),
+            title_type: be32(t, 0x194)?,
+            group_id: be16(0x198),
+            zero: be16(0x19A),
+            region: be16(0x19C),
+            ratings: t[0x19E..0x1AE].try_into().ok()?,
+            reserved_1ae: t[0x1AE..0x1BA].try_into().ok()?,
+            ipc_mask: t[0x1BA..0x1C6].try_into().ok()?,
+            reserved_1c6: t[0x1C6..0x1D8].try_into().ok()?,
+            access_rights: be32(t, 0x1D8)?,
+            title_version: be16(0x1DC),
+            content_count,
+            boot_index: be16(0x1E0),
+            minor_version: be16(0x1E2),
+            contents,
+            trailing: t[end..].to_vec(),
+        })
+    }
+
+    /// Where the title's games are sold, where the region field names one place: 3 is every region.
+    #[must_use]
+    pub fn region(&self) -> Option<DiscRegion> {
+        DiscRegion::of_wii(self.region.into())
+    }
+
     /// The IOS the title runs on: the low 32 bits of the system version, where they are a number
     /// the page's schema takes, up to 255. The high 32 bits are 1 on every disc, for a system
     /// title, and are not looked at.
@@ -307,10 +326,13 @@ pub struct Sources<'a> {
 mod medium {
     use one_saves::Medium;
 
-    use super::Sources;
+    use super::{Sources, WiiTmd};
     use crate::headers::NoMedium;
     use crate::headers::gc::{DiscConsole, region_slug, shared_keys};
-    use crate::headers::values::slug;
+    use crate::headers::values::{code, slug};
+
+    /// The upper halves of the title IDs of games on a disc, the second of which installs a channel.
+    const DISC_TITLES: [u64; 2] = [0x0001_0000, 0x0001_0004];
 
     /// The `wii` medium a disc's header and its game partition's TMD describe, keys 8 to 16 as the
     /// page defines them.
@@ -339,13 +361,49 @@ mod medium {
             if let Some(region) = header.region() {
                 medium = medium.kind_key(13, region_slug(region));
             }
-            if let Some(tmd) = tmd {
-                medium = medium.kind_key(14, tmd.title_id).kind_key(15, u64::from(tmd.title_version));
-                if let Some(ios) = tmd.ios() {
-                    medium = medium.kind_key(16, u64::from(ios));
-                }
+            Ok(match tmd {
+                Some(tmd) => title_keys(medium, tmd),
+                None => medium,
+            })
+        }
+    }
+
+    /// The `wii` medium of a title the console downloads, all of it from the TMD: `game_code` is the
+    /// title ID's low half, and `maker` and `region` are the TMD's own fields. `maker` is left out
+    /// where it is not two digits or capitals, as some channels hold 0, and `region` for 3.
+    ///
+    /// Such a title has no disc, so `save` is absent.
+    ///
+    /// # Errors
+    ///
+    /// [`NoMedium`] for a disc game's TMD, whose medium [`Sources`] gives with the disc's header, and
+    /// for a title whose ID holds no game code, as the console's own software's does not.
+    impl TryFrom<&WiiTmd> for Medium {
+        type Error = NoMedium;
+
+        fn try_from(tmd: &WiiTmd) -> Result<Medium, NoMedium> {
+            if DISC_TITLES.contains(&(tmd.title_id >> 32)) {
+                return Err(NoMedium("the TMD is a disc game's, and the disc's header is needed with it"));
             }
-            Ok(medium)
+            let id = tmd.title_id.to_be_bytes();
+            let game_code = code(&id[4..]).ok_or(NoMedium("the TMD's title ID holds no game code"))?;
+            let mut medium = Medium::new(slug("wii")).kind_key(9, game_code);
+            if let Some(maker) = code(&tmd.group_id.to_be_bytes()) {
+                medium = medium.kind_key(10, maker);
+            }
+            if let Some(region) = tmd.region() {
+                medium = medium.kind_key(13, region_slug(region));
+            }
+            Ok(title_keys(medium, tmd))
+        }
+    }
+
+    /// Keys 14 to 16, which a disc's TMD and a download's give alike.
+    fn title_keys(medium: Medium, tmd: &WiiTmd) -> Medium {
+        let medium = medium.kind_key(14, tmd.title_id).kind_key(15, u64::from(tmd.title_version));
+        match tmd.ios() {
+            Some(ios) => medium.kind_key(16, u64::from(ios)),
+            None => medium,
         }
     }
 }
@@ -421,6 +479,21 @@ mod tests {
         assert_eq!(tmd.ios(), Some(53), "the high half is not looked at");
         tmd.system_version = 0x0000_0001_0000_0100;
         assert_eq!(tmd.ios(), None);
+    }
+
+    #[test]
+    fn a_tmd_on_its_own_reads_as_the_one_on_a_disc_does() {
+        let bytes = disc(b"RMGE01", b"", 1, 53);
+        let on_disc: WiiTmd = read_back(&bytes);
+        let alone = WiiTmd::parse(&bytes[PARTITION + 0x2C0..]).expect("a TMD");
+        assert_eq!((alone.partition, alone.tmd_offset, alone.offset()), (0, 0, 0));
+        assert_eq!(alone.to_bytes(), on_disc.to_bytes());
+        assert_eq!(WiiTmd { partition: 0x5_0000, tmd_offset: 0x2C0, ..alone }, on_disc);
+        // The certificates a download is served with come after it.
+        let served = [&bytes[PARTITION + 0x2C0..], &[7; 0x700]].concat();
+        assert_eq!(WiiTmd::parse(&served).expect("a TMD").trailing, [7; 0x700]);
+        assert_eq!(WiiTmd::parse(&served[..TMD_HEADER]), None, "cut before its content");
+        assert_eq!(WiiTmd::parse(&[]), None);
     }
 
     #[test]
@@ -514,6 +587,40 @@ mod tests {
             assert_eq!(korea.kind_keys.get(&13), Some(&"ntsc-k".into()));
             let none = medium(&disc(b"RMGE01", b"", 3, 53), true);
             assert_eq!(none.kind_keys.get(&13), None);
+        }
+
+        /// The TMD of a title the console downloads: this ID, maker, region and version.
+        fn download(title_id: u64, maker: [u8; 2], region: u16) -> WiiTmd {
+            let tmd: WiiTmd = read_back(&disc(b"RMGE01", b"", 1, 53));
+            let maker = u16::from_be_bytes(maker);
+            WiiTmd { partition: 0, tmd_offset: 0, title_id, group_id: maker, region, title_version: 2, ..tmd }
+        }
+
+        #[test]
+        fn a_download_has_its_medium_from_its_tmd_alone() {
+            // Super Metroid on the Virtual Console.
+            let tmd = download(0x0001_0001_4A41_5645, *b"01", 1);
+            let medium = Medium::try_from(&tmd).expect("a medium");
+            conforms(&medium);
+            let whole = Medium::new(slug("wii"))
+                .kind_key(9, "JAVE")
+                .kind_key(10, "01")
+                .kind_key(13, "ntsc-u")
+                .kind_key(14, 0x0001_0001_4A41_5645u64)
+                .kind_key(15, 2u64)
+                .kind_key(16, 53u64);
+            assert_eq!(medium, whole);
+            // A channel for every region that names no maker.
+            let medium = Medium::try_from(&download(0x0001_0001_4841_4A41, [0, 0], 3)).expect("a medium");
+            conforms(&medium);
+            assert_eq!(medium.kind_keys.keys().copied().collect::<Vec<_>>(), [9, 14, 15, 16]);
+        }
+
+        #[test]
+        fn a_disc_games_tmd_and_a_system_titles_give_none_alone() {
+            assert!(Medium::try_from(&download(0x0001_0000_524D_4745, *b"01", 1)).is_err());
+            assert!(Medium::try_from(&download(0x0001_0004_524D_4345, *b"01", 1)).is_err());
+            assert!(Medium::try_from(&download(0x0000_0001_0000_0035, *b"01", 3)).is_err());
         }
 
         #[test]

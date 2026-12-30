@@ -72,7 +72,8 @@
 //! [`gc::DiscHeader`] keeps `bi2.bin` as its [`bi2`](gc::DiscHeader::bi2) field, and a Wii disc's
 //! region block as its [`wii_region`](gc::DiscHeader::wii_region). A `SystemCnf` alone gives the
 //! `ps2` medium without `disc`, and a Wii disc's `DiscHeader` alone gives the `wii` medium without
-//! the TMD's keys.
+//! the TMD's keys. A title a Wii downloads has no disc, and its [`wii::WiiTmd`] alone gives its whole
+//! medium.
 //!
 //! [`medium`]: https://docs.1retro.com/specifications/media/
 

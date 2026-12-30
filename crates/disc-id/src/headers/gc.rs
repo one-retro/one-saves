@@ -139,6 +139,19 @@ pub enum DiscRegion {
     NtscK,
 }
 
+impl DiscRegion {
+    /// The region a Wii numbers so, in a disc's region block and in a TMD alike.
+    pub(crate) fn of_wii(number: u32) -> Option<DiscRegion> {
+        match number {
+            0 => Some(DiscRegion::NtscJ),
+            1 => Some(DiscRegion::NtscU),
+            2 => Some(DiscRegion::Pal),
+            4 => Some(DiscRegion::NtscK),
+            _ => None,
+        }
+    }
+}
+
 impl HeaderReader for DiscHeader {
     /// Reads `boot.bin` and `bi2.bin` from the start of the disc, and a Wii disc's region block
     /// where the bytes reach it. One of the two magic words has to be in its place.
@@ -256,16 +269,12 @@ impl DiscHeader {
     /// whose region block was not read.
     #[must_use]
     pub fn region(&self) -> Option<DiscRegion> {
-        let (code, korea) = match self.console()? {
-            DiscConsole::GameCube => (self.bi2.country_code, false),
-            DiscConsole::Wii => (self.wii_region.as_ref()?.region, true),
-        };
-        match code {
-            0 => Some(DiscRegion::NtscJ),
-            1 => Some(DiscRegion::NtscU),
-            2 => Some(DiscRegion::Pal),
-            4 if korea => Some(DiscRegion::NtscK),
-            _ => None,
+        match self.console()? {
+            // A GameCube has no Korean region of its own.
+            DiscConsole::GameCube => {
+                DiscRegion::of_wii(self.bi2.country_code).filter(|region| *region != DiscRegion::NtscK)
+            }
+            DiscConsole::Wii => DiscRegion::of_wii(self.wii_region.as_ref()?.region),
         }
     }
 
