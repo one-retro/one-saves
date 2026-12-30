@@ -25,8 +25,24 @@ clap.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
+# The Wii tests build the export they read, with one-saves-convert's own test support.
+[dev-dependencies]
+aes.workspace = true
+md-5.workspace = true
+
 [features]
-default = ["archive", "cards", "dat", "dat-cmpro", "nds-zlib", "rom", "saturn-gzip", "states", "zstd"]
+default = [
+    "archive",
+    "cards",
+    "dat",
+    "dat-cmpro",
+    "nds-zlib",
+    "rom",
+    "saturn-gzip",
+    "states",
+    "wii-export",
+    "zstd",
+]
 # Every card format. Each is forwarded to one-saves-convert, where it gates one crate and one
 # adapter. A format that is off is still named — `1saves inspect` reads a bundle of it, and
 # `convert` and `extract` say which feature would have handled it — and cannot be read or written.
@@ -44,6 +60,9 @@ vmu = ["one-saves-convert/vmu"]
 # Reading the DS saves that arrive compressed, a DSXS file's and a DraStic state's, as the
 # library's feature of the same name does. The inflater is the one `archive` and `states` bring.
 nds-zlib = ["one-saves-convert/nds-zlib"]
+# Reading the files out of a Wii's `data.bin`, as the library's feature of the same name does. Off,
+# `--keep-export` still carries one whole.
+wii-export = ["one-saves-convert/wii-export"]
 # `--dat FILE`. Unlike in the library, this one needs `rom`: the catalog is looked up by the ROM's
 # digest, so there is nothing for `--dat` to resolve without `--rom`.
 dat = ["rom", "one-saves-convert/dat"]

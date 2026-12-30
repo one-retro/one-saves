@@ -33,6 +33,7 @@ zstd = { workspace = true, optional = true }
 encoding_rs = { workspace = true, optional = true }
 zip = { workspace = true, optional = true }
 crc32fast = { workspace = true, optional = true }
+aes = { workspace = true, optional = true }
 md-5 = { workspace = true, optional = true }
 sha1 = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
@@ -41,7 +42,7 @@ datary = { workspace = true, optional = true }
 rom-id = { workspace = true, optional = true, features = ["pico8"] }
 
 [features]
-default = ["cards", "dat", "dat-cmpro", "nds-zlib", "rom", "saturn-gzip", "shift-jis"]
+default = ["cards", "dat", "dat-cmpro", "nds-zlib", "rom", "saturn-gzip", "shift-jis", "wii-export"]
 # Every card format. Each is a crate of its own and an adapter here; none of them brings anything
 # from outside the workspace, so what a format costs is its own code and nothing else.
 cards = ["gc", "n64", "neogeo", "ps1", "ps2", "saturn", "vmu"]
@@ -66,6 +67,10 @@ vmu = ["dep:dreamcast-vmu"]
 # saves people share, and a build that cannot read them names them and refuses them. It brings the
 # same flate2 on zlib-rs that `states` and `archive` do.
 nds-zlib = ["dep:flate2"]
+# Taking the files out of the `data.bin` a Wii exports a save as, which is encrypted under a key
+# every Wii shares and checked by an MD5. On by default, since an export is how a Wii save is shared
+# and its files are the form the specification prefers. Off, an export is still carried whole.
+wii-export = ["dep:aes", "dep:md-5"]
 # Reading DAT catalogs, which is where this crate's weight is: `datary` brings an XML reader, a
 # derive macro and the proc-macro chain under it. A converter that is handed a game's identity, or
 # does not want one, does not need any of that.
@@ -119,3 +124,6 @@ sha2 = { workspace = true }
 # The archive tests build their archives rather than vendoring them, so what is in one is stated
 # in the test that reads it.
 zip = { workspace = true }
+# The Wii tests seal their exports for the same reason: the ones people share are not ours to vendor.
+aes = { workspace = true }
+md-5 = { workspace = true }

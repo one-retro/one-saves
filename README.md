@@ -14,7 +14,7 @@ card.mcr -> card.1saves (PS1 memory card, 2 save(s), 58034 bytes)
 
 $ 1saves inspect card.1saves
 card.1saves
-  58034 bytes, spec version 0.13
+  58034 bytes, spec version 0.14
   shape        card
   system       psx (PlayStation)
   card         ps1-mc, capacity 131072 bytes
@@ -132,6 +132,7 @@ Each crate's README has the detail.
 | Sega CD backup RAM | `.brm` | yes, whole |
 | DS card saves: the chip, DeSmuME's, SkyEmu's, Action Replay DS, no$gba and DSXS files, and a DraStic state's | `.sav` `.srm` `.dsv` `.duc` `.dss` | yes, for the six libretro cores; the others read |
 | 3DS saves: JKSM's, Checkpoint's, Citra's and Azahar's folders, a card's save memory, a console's SD files | a folder; `.sav` with `--system 3ds` | yes, as the folders they came in |
+| Wii saves: a title's files, as Dolphin and SaveGame Manager GX keep them, and a console's SD card export | a folder; `data.bin`, by any name | the files yes; an export is opened, or carried whole, and never made |
 | PS1 memory cards | `.mcr` `.mcd` `.gme` `.vgs` `.vmp` | yes |
 | N64 Controller Paks | `.mpk` `.pak` | yes |
 | GameCube memory cards, and single saves off one | `.raw` `.gcp`; `.gci`, or Dolphin's folder of them | yes |
@@ -458,7 +459,7 @@ is what CI checks. Nothing at build time needs either form.
 
 ## Status
 
-Tracking version 0.13 of the specification, which is **not yet stabilized**. Until the spec reaches
+Tracking version 0.14 of the specification, which is **not yet stabilized**. Until the spec reaches
 1.0, breaking changes happen in place under the same bundle tag.
 
 ## License

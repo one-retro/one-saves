@@ -53,7 +53,7 @@ fn chip_names() -> String {
     N64Save::ALL.map(N64Save::as_str).join(", ")
 }
 
-fn parse_chip(text: &str) -> Result<N64Save, String> {
+pub fn parse_chip(text: &str) -> Result<N64Save, String> {
     N64Save::from_name(text)
         .ok_or_else(|| format!("--n64-save {text:?} is not a chip; one of {}", chip_names()))
 }

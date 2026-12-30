@@ -18,6 +18,7 @@
 //! | Neo Geo memory cards and a Neo Geo CD's memory (`.neo`, bare or in a MiSTer save) | [`neogeo_memcard`] | `neogeo` |
 //! | Saturn backup RAM (`.bkr`, `.bcr`), and Mednafen's three files a game as a device | [`saturn_backup`] | `saturn`; a gzipped cart, `saturn-gzip` |
 //! | 3DS saves: a save manager's or an emulator's files, a card's save memory, a console's SD files, in [`three_ds`] | — | always |
+//! | Wii saves: a title's files, as Dolphin and SaveGame Manager GX keep them, and a console's `data.bin` export, in [`wii`] | — | always; taking the files out of an export, `wii-export` |
 //! | RetroArch, mGBA and DuckStation save states, in [`state`] | — | `states` |
 //! | Screenshots on their own (`.png`, `.jpg`), in [`screenshot`] | — | always |
 //!
@@ -59,6 +60,7 @@
 //! | `dat` | The `dat` module: resolving a digest through a DAT catalog | `datary`, an XML reader and a derive macro |
 //! | `dat-cmpro` | The ClrMamePro syntax as well as Logiqx XML | `winnow` |
 //! | `rom` | The `rom` module: ROM headers and digests | `crc32fast`, `md-5`, `sha1`, `sha2` |
+//! | `wii-export` | The files in a Wii's `data.bin` | `aes`, `md-5` |
 //! | `shift-jis` | Titles a console stored in Shift-JIS | `encoding_rs` |
 //! | `icon` (off) | Decoding a console's icon to PNG for `x.1sav.icon` | `png` |
 //! | `archive` (off) | Reading a card, or loose saves, out of a `.zip` | `zip` |
@@ -66,8 +68,8 @@
 //! | `zstd` (off) | The states an emulator compresses with zstd; brings `states` | `zstd`, and the C library it compiles |
 //! | `multithread` (off) | Forwarded to [`one_saves`]: `Arc` rather than `Rc` under `dcbor` | nothing |
 //!
-//! Flat saves, 64DD disks, DS and 3DS saves, detection, profiles and [`rtc`] are always present: they are what this
-//! crate is, and they depend on nothing but [`one_saves`] and [`n64dd_disk`].
+//! Flat saves, 64DD disks, DS, 3DS and Wii saves, detection, profiles and [`rtc`] are always present:
+//! they are what this crate is, and they depend on nothing but [`one_saves`] and [`n64dd_disk`].
 //!
 //! [`Format`] keeps every variant whichever card features are on, so a downstream `match` compiles
 //! the same way in every build. What a format's feature takes away is the reader and the writer:
@@ -91,17 +93,8 @@ pub mod entries;
 pub mod error;
 #[cfg(feature = "icon")]
 mod icon;
-pub mod layout;
-// Only a card format reads a title, so without one there is no label to write.
-#[cfg(any(
-    feature = "gc",
-    feature = "n64",
-    feature = "neogeo",
-    feature = "ps1",
-    feature = "ps2",
-    feature = "saturn"
-))]
 mod label;
+pub mod layout;
 pub mod n64;
 pub mod n64dd;
 pub mod nds;
@@ -115,6 +108,7 @@ pub mod rtc;
 pub mod screenshot;
 pub mod state;
 pub mod three_ds;
+pub mod wii;
 
 pub use card::CardOptions;
 pub use detect::{Format, detect};

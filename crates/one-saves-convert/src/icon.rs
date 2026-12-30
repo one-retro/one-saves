@@ -1,9 +1,9 @@
 //! Console icons, decoded to PNG for [`x.1sav.icon`].
 //!
 //! A producer decodes; a consumer should need none of these decoders. A PS1 icon is 4bpp against a
-//! 16-colour CLUT, a GameCube icon is RGB5A3 or CI8 depending on two bits in the directory entry,
-//! and a VMU icon is 4bpp against a palette in the VMS header — and a consumer that wanted to show
-//! a save's picture would otherwise have to know all three.
+//! 16-colour CLUT, a GameCube icon is RGB5A3 or CI8 depending on two bits in the directory entry, a
+//! Wii's is RGB5A3, and a VMU icon is 4bpp against a palette in the VMS header — and a consumer that
+//! wanted to show a save's picture would otherwise have to know them all.
 //!
 //! Nothing here improves the picture. Scaling it up, correcting its palette, compositing a
 //! background behind transparency and reordering frames all produce something the card does not
@@ -46,7 +46,7 @@ pub(crate) struct Rgba {
 }
 
 impl Rgba {
-    /// Reads a tiled texture, which is how a GameCube stores one and how nothing else here does.
+    /// Reads a tiled texture, which is how a GameCube and a Wii store one and nothing else here does.
     ///
     /// Pixels run row-major *within* a tile and the tiles run row-major across the image, so a
     /// reader that walks scanlines gets a shuffled picture rather than an obviously broken one.
@@ -94,12 +94,12 @@ impl Rgba {
     }
 }
 
-/// One RGB5A3 pixel, the format a GameCube uses for an icon that carries its own colours.
+/// One RGB5A3 pixel, the format a GameCube uses for an icon that carries its own colours and a Wii
+/// for every icon and banner.
 ///
 /// The top bit picks the layout: set, the remaining fifteen are RGB555 and the pixel is opaque;
 /// clear, they are a three-bit alpha over four-bit channels.
 #[must_use]
-#[cfg(feature = "gc")]
 pub(crate) fn rgb5a3(value: u16) -> [u8; 4] {
     if value & 0x8000 != 0 {
         let (r, g, b) = ((value >> 10) & 31, (value >> 5) & 31, value & 31);
@@ -110,7 +110,6 @@ pub(crate) fn rgb5a3(value: u16) -> [u8; 4] {
     }
 }
 
-#[cfg(feature = "gc")]
 /// Widens a channel to eight bits over its full range, so white stays white.
 fn scale(value: u16, max: u16) -> u8 {
     u8::try_from(u32::from(value) * 255 / u32::from(max)).expect("a scaled channel is a byte")
@@ -118,7 +117,6 @@ fn scale(value: u16, max: u16) -> u8 {
 
 /// Reads a big-endian `u16` at a pixel index, which is how every 16-bit format here is stored.
 #[must_use]
-#[cfg(feature = "gc")]
 pub(crate) fn be16(bytes: &[u8], index: usize) -> u16 {
     let at = index * 2;
     bytes.get(at..at + 2).map_or(0, |pair| u16::from_be_bytes([pair[0], pair[1]]))

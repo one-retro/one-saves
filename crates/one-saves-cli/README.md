@@ -110,6 +110,33 @@ $ 1saves extract dq8.1saves -o dq8
 dq8.1saves -> dq8 (3DS save, 2 file(s))
 ```
 
+A Wii save is the files of one title. `convert` takes the title's folder out of Dolphin's NAND, or a
+backup SaveGame Manager GX made, and names each file as the console does, where the tool spelled `:`
+as `__3a__` or `&cl;`. A folder named for its title, as Dolphin's is, says which title it is, and the
+`fst.bin` at the NAND's root has the files' permissions. It takes the `data.bin` a console exports to
+its SD card too, by whatever name, and opens it for the files in it. Signing an export takes a
+console's key, so one that has to go back through a Wii's own menu is carried whole, with
+`--keep-export`. Some games keep files of their own on the card, and `--sd-files` carries those beside
+the save:
+
+```console
+$ 1saves convert Wii/title/00010000/524d4745 -o galaxy.1saves
+$ 1saves convert majora.bin
+majora.bin -> majora.1saves (Wii save files, 2 part(s), 323986 bytes)
+$ 1saves extract majora.1saves -o majora
+note: a folder has no place for the files' permissions, which the bundle keeps; Dolphin gives them its own
+majora.1saves -> majora (Wii save, 2 file(s))
+$ 1saves convert card/private/wii/title/RSBE/data.bin --sd-files card/private/wii/app/RSBE
+```
+
+A Virtual Console title's save is a Wii's like any other, and `--system n64` or `--system snes` takes
+the cartridge's save memory out of it instead, for an emulator of that console:
+
+```console
+$ 1saves convert majora.bin --system n64 -o majora-n64.1saves
+majora.bin -> majora-n64.1saves (N64 flash-1m save out of a Virtual Console title, 1 part(s), 131183 bytes)
+```
+
 An Action Replay DS file, DeSmuME's `.dsv`, a no$gba or DSXS file and a DraStic state are known
 by what they open or end with. A DeSmuME state converts as a state; `--in-game-save` reads the save
 inside it instead.
@@ -157,6 +184,7 @@ binary.
 | `cards` | all seven card formats | the seven crates below |
 | `ps1` `n64` `gc` `vmu` `ps2` `neogeo` `saturn` | one card format each | that format's crate, and nothing else |
 | `saturn-gzip` | a Saturn cart standalone Mednafen gzipped | `flate2` and `zlib-rs` |
+| `wii-export` | the files in a Wii's `data.bin`; `--keep-export` works without it | `aes` |
 | `archive` | a card, or loose saves, read straight out of a `.zip` | `zip` |
 | `states` | RetroArch's, mGBA's and DuckStation's save states | `flate2` and `png` |
 | `dat` | `--dat FILE` | `datary` and the XML reader, derive macro and proc-macro chain under it |

@@ -11,6 +11,7 @@ real hardware.
 | Sega CD backup RAM | `.brm` | — | always |
 | DS card saves: the chip, DeSmuME's `.dsv`, SkyEmu's, Action Replay DS, no$gba and DSXS files, a DraStic state's | `.sav` `.srm` `.dsv` `.duc` `.dss` | — | always; DSXS and DraStic, `nds-zlib` |
 | 3DS saves: a save manager's or an emulator's files, a card's save memory, a console's SD files, in `three_ds` | a folder; `.sav` for a card | — | always |
+| Wii saves: a title's files, and a console's `data.bin` export, in `wii` | a folder; `.bin` for an export | — | always; the files in an export, `wii-export` |
 | 64DD disk saves | `.ram`, or a whole disk: `.ndd` `.ndr` `.disk` `.disk_save` | [`n64dd-disk`](https://docs.rs/n64dd-disk) | always |
 | PS1 memory cards | `.mcr` `.mcd` `.gme` `.vgs` `.vmp` | [`ps1-memcard`](https://docs.rs/ps1-memcard) | `ps1` |
 | N64 Controller Paks, of one bank or many | `.mpk` `.pak` | [`n64-cpak`](https://docs.rs/n64-cpak) | `n64` |
@@ -57,6 +58,14 @@ the caller has them. `metadata` reads the file each emulator keeps an archive's 
 console's SD card, which it binds to that console by the `<id0>` in their path. Nothing here turns
 one form into another: that takes the console's keys. The crate touches no file system, so a
 caller walks the folder and hands over each file with its path.
+
+A Wii save is the files of its title's directory, or the `data.bin` a console exports to its SD card,
+and `wii` reads and writes each. `open_export` takes the files out of an export, which is encrypted
+under a key every Wii shares. They are the form to carry: a console signs each export with a new key,
+so two exports of one save never hash alike. Nothing here makes an export, which only a console's own
+key signs. `dolphin_permissions` reads the permissions Dolphin keeps beside its NAND. A Virtual Console
+title's save holds another system's save memory: `virtual_console_file` finds it for the N64 and the
+Super NES, and `n64::wrap_virtual_console` reads the N64's.
 
 Also here: ROM header parsing for Game Boy, GBC, GBA, N64, DS, SNES, NES and Mega Drive; DAT catalog
 resolution in both the Logiqx XML and ClrMamePro shapes; and emulator profiles, so `--from mgba`
@@ -114,6 +123,7 @@ standalone Mednafen wrote cannot be read at all.
 | `icon` (off) | Decoding a console's icon to PNG for `x.1sav.icon` | `png`, and a deflate encoder |
 | `archive` (off) | The `archive` module: reading a card, or the loose saves off one, out of a `.zip` | `zip`, and a deflate decoder |
 | `nds-zlib` | A DS save a DSXS file gzipped or a DraStic state holds | `flate2` on `zlib-rs` |
+| `wii-export` | The files in a Wii's `data.bin`; without it an export is still carried whole | `aes`, `md-5` |
 | `states` (off) | Reading and writing RetroArch's, mGBA's, DuckStation's and DeSmuME's save states | `flate2` and `png`; with `zstd`, a DuckStation state as DuckStation compresses it by default |
 | `multithread` (off) | Forwarded to `one-saves`: `Arc` rather than `Rc` under `dcbor` | nothing — it makes what this crate returns `Send` and `Sync` |
 

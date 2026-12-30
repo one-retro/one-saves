@@ -9,11 +9,13 @@ use one_saves::extension::{Civil, SHOWN_BYTES, SHOWN_CHARS};
 use one_saves::{Archive, Bundle, Game, Name, Origin, Part, PartKind, Recorded, Source, TakenWith};
 use one_saves_convert::{Format, Profile, card, detect, n64dd, raw};
 
+mod folder;
 mod gci;
 mod n64;
 mod nds;
 mod state;
 mod three_ds;
+mod wii;
 
 /// Move retro saves and memory cards in and out of the Universal Saves Format.
 #[derive(Parser)]
@@ -35,7 +37,8 @@ enum Command {
     /// A `.gci`, one GameCube save on its own, makes a card holding that save.
     ///
     /// The input may be a folder too: a GameCube card as Dolphin keeps one, a `.gci` for each save,
-    /// or a 3DS save's files.
+    /// or the files of a Wii's or a 3DS's save. A Wii's `data.bin`, the export its menu writes to an SD
+    /// card, is opened for the files in it.
     Convert(Box<Convert>),
     /// Write a bundle back out in the format it came from: a save, a card, an emulator's state
     /// file, or a screenshot's image.
@@ -61,6 +64,8 @@ struct FileArg {
     file: PathBuf,
 }
 
+// Each is a flag of its own, and what clap reads flags into is a struct of them.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Args)]
 struct Convert {
     /// The save or card to read, or the folder an emulator or a save manager keeps it as.
@@ -199,6 +204,17 @@ struct Convert {
     /// one bundle.
     #[arg(long, value_name = "DIR")]
     extdata: Option<PathBuf>,
+    /// For a Wii's `data.bin`, carry the export whole rather than the files in it.
+    ///
+    /// The files are what an emulator loads, and what stays the same from one export to the next. But
+    /// signing an export takes a console's key, so one that has to go back through a Wii's own menu
+    /// is kept as it came.
+    #[arg(long)]
+    keep_export: bool,
+    /// For a Wii save, a folder of the files its game keeps on the SD card for itself, such as
+    /// `private/wii/app/RSBE`, carried beside the save in one bundle.
+    #[arg(long, value_name = "DIR")]
+    sd_files: Option<PathBuf>,
     /// Overwrite the output if it exists.
     #[arg(long)]
     force: bool,
@@ -365,11 +381,13 @@ type Fallible = Result<(), Box<dyn std::error::Error>>;
 
 fn run(cli: Cli) -> Fallible {
     match cli.command {
-        // A folder is a GameCube card Dolphin keeps as one, or a 3DS save. A `.gci` is a save out of
-        // the first, and `--system` names a 3DS card's memory. Each goes its own way.
-        Command::Convert(args) => {
-            gci::convert(&args).or_else(|| three_ds::convert(&args)).unwrap_or_else(|| convert(*args))
-        }
+        // A folder is a GameCube card Dolphin keeps as one, or a Wii's or a 3DS's save. A `.gci` is a
+        // save out of the first, a `data.bin` a Wii's export, and `--system` names a 3DS card's
+        // memory. Each goes its own way.
+        Command::Convert(args) => wii::convert(&args)
+            .or_else(|| gci::convert(&args))
+            .or_else(|| three_ds::convert(&args))
+            .unwrap_or_else(|| convert(*args)),
         Command::Extract(args) => extract(args),
         Command::New(args) => new_card(&args),
         Command::Inspect(args) => inspect(&args.file),
@@ -1251,6 +1269,11 @@ fn extract(args: Extract) -> Fallible {
     // A 3DS save is a folder of files, or a card's memory and the SD files beside it.
     if let Some(form) = one_saves_convert::three_ds::form_of(&bundle) {
         return three_ds::extract(&args, &bundle, form);
+    }
+
+    // A Wii save is a folder of files, or the export a console made of them.
+    if one_saves_convert::wii::is_wii(&bundle) {
+        return wii::extract(&args, &bundle);
     }
 
     // A GameCube card writes back as a card unless the folder Dolphin keeps one as is asked for.

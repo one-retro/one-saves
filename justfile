@@ -47,6 +47,12 @@ states folders:
 nds-corpus folder:
     ONE_SAVES_NDS_CORPUS='{{ folder }}' cargo test -p one-saves-convert --all-features --test nds_corpus -- --nocapture
 
+# The Wii exports the corpus downloaded stay out for the same reason.
+
+# Run the Wii reader against the corpus's downloaded exports, in `folder`, the corpus itself.
+wii-corpus folder:
+    ONE_SAVES_WII_CORPUS='{{ folder }}' cargo test -p one-saves-convert --all-features --test wii_corpus -- --nocapture
+
 # `just test` runs --all-features, which never compiles a `#[cfg(not(feature = ...))]` arm, so a
 # slim build can rot with CI green. Clippy is in here for the same reason: the lints that fire on
 # an arm only one configuration has are lints --all-features cannot see.
@@ -85,6 +91,9 @@ test-features:
     # only card crate with a feature, so it is the only one that needs its own line.
     cargo test -p saturn-backup
     cargo test -p saturn-backup --features gzip
+    # `wii-export` on its own, which is what brings the cipher. Without it an export is still carried
+    # whole, and opening one is refused in those words; `--no-default-features` above sees that.
+    cargo test -p one-saves-convert --no-default-features --features wii-export
     # States on their own, without `zstd`: the build where a DuckStation state compressed the way
     # DuckStation compresses by default, and a RetroArch RZIP version 2, are named and refused
     # rather than read, and a DuckStation state is written back as a zlib stream. `just test` only

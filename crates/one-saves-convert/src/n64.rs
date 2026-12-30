@@ -92,6 +92,9 @@ pub fn same_game(a: &str, b: &str) -> bool {
 /// all ones, and every emulator formats SRAM the same way.
 const ERASED: u8 = 0xFF;
 
+/// What a Wii Virtual Console title's file holds past the end of the chip.
+const VIRTUAL_CONSOLE_FILLER: u8 = 0xAA;
+
 /// The order a file keeps a chip's 32-bit words in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WordOrder {
@@ -122,8 +125,13 @@ pub struct N64Options {
 /// erased: anything else past the end of the chip is data, and dropping data is not something to
 /// do because a caller named a chip.
 pub fn normalize(bytes: &[u8], save: N64Save, order: WordOrder) -> Result<Vec<u8>> {
+    normalize_past(bytes, save, order, &[ERASED])
+}
+
+/// The same, from a file whose tool fills what is past the end of the chip with any of `filler`.
+fn normalize_past(bytes: &[u8], save: N64Save, order: WordOrder, filler: &[u8]) -> Result<Vec<u8>> {
     let size = save.size();
-    if bytes.len() > size && !is_erased(&bytes[size..]) {
+    if bytes.iter().skip(size).any(|byte| !filler.contains(byte)) {
         return Err(Error::NotConvertible(format!(
             "this save holds data past the end of a {save} chip ({} bytes, the chip has {size})",
             bytes.len()
@@ -158,14 +166,69 @@ pub fn wrap(bytes: &[u8], save: N64Save, order: WordOrder, options: &N64Options)
     if bytes.is_empty() {
         return Err(Error::NotConvertible("this save is zero bytes".into()));
     }
-    let normal = normalize(bytes, save, order)?;
+    Ok(cartridge_save(normalize(bytes, save, order)?, save, options))
+}
+
+fn cartridge_save(normal: Vec<u8>, save: N64Save, options: &N64Options) -> Bundle {
     let mut header = Header::new(Shape::Save)
         .bundled_at(options.bundled_at)
         .system(slug(SYSTEM))
         .game(options.game.clone())
         .source(options.source.clone());
     header.description.clone_from(&options.description);
-    Ok(Bundle::new(header, vec![cartridge_part(0, normal, save)]))
+    Bundle::new(header, vec![cartridge_part(0, normal, save)])
+}
+
+/// The game code in the name of the file a Wii Virtual Console title keeps a cartridge's save in:
+/// `NZLP` of `RAM_NZLP` and `NZSP` of `EEP_NZSP`. `None` for any other name.
+///
+/// The code is the cartridge's, not the title's.
+#[must_use]
+pub fn virtual_console_code(name: &str) -> Option<&str> {
+    let code = name.strip_prefix("RAM_").or_else(|| name.strip_prefix("EEP_"))?;
+    (code.len() == 4 && code.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())).then_some(code)
+}
+
+/// Wraps the cartridge save a Wii Virtual Console title keeps, from the file `name` holding `bytes`.
+///
+/// The chip's bytes are in the console's order and come first, and `0xAA` fills the rest. `RAM_` is
+/// SRAM, and `EEP_` is FlashRAM where it is as long as that chip and EEPROM otherwise. Which EEPROM
+/// it is shows only where the game has written past the smaller one, so `save` names the chip where
+/// the caller knows it. The game's serial is the one the name gives, unless `options` has one.
+///
+/// # Errors
+///
+/// A file of another name; one holding data past the chip's end; and an EEPROM that could be either.
+pub fn wrap_virtual_console(
+    name: &str,
+    bytes: &[u8],
+    save: Option<N64Save>,
+    options: &N64Options,
+) -> Result<Bundle> {
+    let filler = [ERASED, VIRTUAL_CONSOLE_FILLER];
+    let code = virtual_console_code(name).ok_or_else(|| {
+        Error::NotConvertible(format!("{name} is not the file a Virtual Console title keeps an N64 save in"))
+    })?;
+    if bytes.is_empty() {
+        return Err(Error::NotConvertible("this save is zero bytes".into()));
+    }
+    let save = match save {
+        Some(save) => save,
+        None if name.starts_with("RAM_") => N64Save::Sram256k,
+        None if bytes.len() >= N64Save::Flash1m.size() => N64Save::Flash1m,
+        None if bytes.iter().skip(N64Save::Eeprom4k.size()).any(|byte| !filler.contains(byte)) => {
+            N64Save::Eeprom16k
+        }
+        None => {
+            return Err(Error::NotConvertible(
+                "this EEPROM save fits a 4 Kbit chip and a 16 Kbit one alike; name the chip".into(),
+            ));
+        }
+    };
+    let normal = normalize_past(bytes, save, WordOrder::Console, &filler)?;
+    let mut options = options.clone();
+    options.game.get_or_insert_with(Game::default).serial.get_or_insert_with(|| serial_of(code));
+    Ok(cartridge_save(normal, save, &options))
 }
 
 /// The chip a bundle's cartridge part holds, and its memory as a file in `order`.
@@ -233,11 +296,6 @@ fn swap_words(bytes: &mut [u8]) {
     for word in bytes.as_chunks_mut::<4>().0 {
         word.reverse();
     }
-}
-
-/// Whether a run of bytes holds nothing a game wrote.
-fn is_erased(bytes: &[u8]) -> bool {
-    bytes.iter().all(|&byte| byte == ERASED)
 }
 
 fn slug(text: &str) -> Slug {
@@ -790,6 +848,45 @@ mod tests {
             normalize(&file, N64Save::Sram256k, WordOrder::Console).unwrap()[..8],
             [0, 1, 2, 3, 4, 5, 6, 7]
         );
+    }
+
+    #[test]
+    fn a_virtual_console_file_holds_its_chip_first_and_filler_after() {
+        let read = |name: &str, bytes: &[u8], chip| {
+            let bundle = wrap_virtual_console(name, bytes, chip, &N64Options::default())?;
+            assert!(bundle.validate().is_ok());
+            let serial = bundle.header.game.as_ref().unwrap().serial.clone().unwrap();
+            Ok::<_, Error>((cartridge(&bundle)?.unwrap(), serial))
+        };
+        // Majora's Mask: FlashRAM in a file twice its size, in the console's own order.
+        let mut file = vec![0xAA; 0x4_0000];
+        file[..4].copy_from_slice(b"ZELD");
+        let ((chip, bytes), serial) = read("EEP_NZSP", &file, None).unwrap();
+        assert_eq!((chip, &bytes[..5], bytes.len()), (N64Save::Flash1m, &b"ZELD\xAA"[..], 0x2_0000));
+        assert_eq!(serial, "NUS-NZSP");
+        file[0x2_0000] = 0;
+        assert!(read("EEP_NZSP", &file, None).is_err(), "data past the chip is not dropped");
+
+        let ((chip, bytes), _) = read("RAM_NZLP", &vec![7; 0x8000], None).unwrap();
+        assert_eq!((chip, bytes), (N64Save::Sram256k, vec![7; 0x8000]));
+
+        // An EEPROM is the larger one where the game wrote past the smaller, and otherwise unknown.
+        let mut file = vec![0xAA; 0x1000];
+        file[..0x200].fill(1);
+        let error = read("EEP_NSME", &file, None).unwrap_err().to_string();
+        assert!(error.contains("name the chip"), "{error}");
+        let ((chip, bytes), _) = read("EEP_NSME", &file, Some(N64Save::Eeprom4k)).unwrap();
+        assert_eq!((chip, bytes), (N64Save::Eeprom4k, vec![1; 0x200]));
+        file[0x7FF] = 1;
+        assert_eq!(read("EEP_NYSE", &file, None).unwrap().0.0, N64Save::Eeprom16k);
+        assert!(read("EEP_NYSE", &file, Some(N64Save::Eeprom4k)).is_err());
+
+        for name in ["savedata.bin", "RAM_nzlp", "RAM_NZL", "RAM_NZLPX", "SRM_NZLP"] {
+            assert!(read(name, &file, None).is_err(), "{name}");
+        }
+        assert!(read("RAM_NZLP", &[], None).is_err());
+        // Elsewhere `0xAA` is data.
+        assert!(normalize(&[0xAA; 0x1000], N64Save::Eeprom4k, WordOrder::Console).is_err());
     }
 
     #[test]

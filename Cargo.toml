@@ -63,6 +63,9 @@ chd = "0.3"
 sha1 = "0.11"
 sha2 = "0.11"
 md-5 = "0.11"
+# AES-128, for the files in the export a Wii makes of a save. The version is the first whose
+# `cipher` shares the hash crates' dependencies.
+aes = "0.9"
 crc32fast = "1.4"
 # 0.13.4 is the floor the RUSTSEC-2026-03xx/04xx advisories against zstd-safe 7.2 set. The
 # defaults are off because each is surface this never uses on bytes it was handed: `legacy`
