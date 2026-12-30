@@ -134,7 +134,7 @@ Each crate's README has the detail.
 | 3DS saves: JKSM's, Checkpoint's, Citra's and Azahar's folders, a card's save memory, a console's SD files | a folder; `.sav` with `--system 3ds` | yes, as the folders they came in |
 | PS1 memory cards | `.mcr` `.mcd` `.gme` `.vgs` `.vmp` | yes |
 | N64 Controller Paks | `.mpk` `.pak` | yes |
-| GameCube memory cards | `.raw` `.gcp` | yes |
+| GameCube memory cards, and single saves off one | `.raw` `.gcp`; `.gci`, or Dolphin's folder of them | yes |
 | Dreamcast VMU | `.bin` | yes |
 | PS2 memory cards | `.ps2`, with or without ECC spare | yes |
 | Neo Geo memory cards and a Neo Geo CD's memory | `.neo`, bare or in a MiSTer save | yes |

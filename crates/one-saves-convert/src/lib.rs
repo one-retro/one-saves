@@ -12,7 +12,7 @@
 //! | N64 Controller Paks (`.mpk`, `.pak`), of one bank or many | [`n64_cpak`] | `n64` |
 //! | N64 cartridge saves (`.eep`, `.sra`, `.fla`), and a libretro core's `.srm` of every chip and pak | [`n64_cpak`], for the paks | always; the `.srm`, `n64` |
 //! | DS card saves: the chip, DeSmuME's `.dsv`, SkyEmu's, Action Replay DS, no$gba and DSXS files, and a DraStic state's, in [`nds`] | — | always; DSXS and DraStic, `nds-zlib` |
-//! | GameCube memory cards (`.raw`, `.gcp`) | [`gc_memcard`] | `gc` |
+//! | GameCube memory cards (`.raw`, `.gcp`), a save off one (`.gci`) in [`card::read_save`], and Dolphin's folder of them in [`card::read_folder`] | [`gc_memcard`] | `gc` |
 //! | Dreamcast VMU (`.bin`) | [`dreamcast_vmu`] | `vmu` |
 //! | PS2 memory cards (`.ps2`, with or without ECC) | [`ps2_memcard`] | `ps2` |
 //! | Neo Geo memory cards and a Neo Geo CD's memory (`.neo`, bare or in a MiSTer save) | [`neogeo_memcard`] | `neogeo` |

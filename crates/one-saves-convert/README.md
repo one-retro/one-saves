@@ -14,7 +14,7 @@ real hardware.
 | 64DD disk saves | `.ram`, or a whole disk: `.ndd` `.ndr` `.disk` `.disk_save` | [`n64dd-disk`](https://docs.rs/n64dd-disk) | always |
 | PS1 memory cards | `.mcr` `.mcd` `.gme` `.vgs` `.vmp` | [`ps1-memcard`](https://docs.rs/ps1-memcard) | `ps1` |
 | N64 Controller Paks, of one bank or many | `.mpk` `.pak` | [`n64-cpak`](https://docs.rs/n64-cpak) | `n64` |
-| GameCube memory cards | `.raw` `.gcp` | [`gc-memcard`](https://docs.rs/gc-memcard) | `gc` |
+| GameCube memory cards | `.raw` `.gcp`; `.gci` through `card::read_save`, or a folder of them through `card::read_folder` | [`gc-memcard`](https://docs.rs/gc-memcard) | `gc` |
 | Dreamcast VMU | `.bin` | [`dreamcast-vmu`](https://docs.rs/dreamcast-vmu) | `vmu` |
 | PS2 memory cards | `.ps2`, with or without ECC spare | [`ps2-memcard`](https://docs.rs/ps2-memcard) | `ps2` |
 | Neo Geo memory cards and a Neo Geo CD's memory | `.neo`, bare or in a MiSTer save | [`neogeo-memcard`](https://docs.rs/neogeo-memcard) | `neogeo` |

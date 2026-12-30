@@ -15,7 +15,7 @@ use clap::ValueEnum;
 use one_saves::Bundle;
 use one_saves_convert::three_ds::{self, Archive, ArchiveKind, Backup, Dump, File, Form, ThreeDsOptions};
 
-use crate::{Convert, Extract, Fallible};
+use crate::{Convert, Extract, Fallible, make_dir};
 
 /// The most files and directories a folder is read to. A 3DS archive holds tens.
 const MAX_ENTRIES: usize = 4096;
@@ -52,9 +52,9 @@ impl From<ArchiveArg> for ArchiveKind {
     }
 }
 
-/// Converts what is a 3DS save's: a folder, which only a 3DS save is, and a file `--system` names a
-/// 3DS save, which is a card's save memory. `None` for anything else, which `--archive` and
-/// `--extdata` say nothing about.
+/// Converts what is a 3DS save's: a folder, unless it was already taken for a GameCube card's, and
+/// a file `--system` names a 3DS save, which is a card's save memory. `None` for anything else,
+/// which `--archive` and `--extdata` say nothing about.
 pub(crate) fn convert(args: &Convert) -> Option<Fallible> {
     if std::fs::symlink_metadata(&args.input).is_ok_and(|metadata| metadata.is_dir()) {
         return Some(convert_dir(args));
@@ -111,7 +111,7 @@ fn convert_card(args: &Convert, bytes: Vec<u8>) -> Fallible {
 /// Reads a folder: a backup of an archive, or files off a console's SD card.
 fn convert_dir(args: &Convert) -> Fallible {
     refuse_flags(args)?;
-    let output = args.output.clone().unwrap_or_else(|| beside(&args.input));
+    let output = args.output.clone().unwrap_or_else(|| crate::bundle_beside(&args.input, "3ds"));
     let (bundle, label) = match sd_root_of(&args.input)? {
         Some(root) => from_sd(args, &root)?,
         None => from_backup(args)?,
@@ -180,15 +180,6 @@ fn slot(backup: &mut Backup, kind: ArchiveKind) -> &mut Option<Archive> {
         ArchiveKind::Savedata => &mut backup.savedata,
         ArchiveKind::Extdata => &mut backup.extdata,
     }
-}
-
-/// `<folder>.1saves` beside a folder. Not `with_extension`, which would cut a name such as
-/// `Fantasy Life (v1.1)` at its dot.
-fn beside(dir: &Path) -> PathBuf {
-    let mut name = dir.file_name().map_or_else(|| "3ds".into(), std::ffi::OsStr::to_os_string);
-    name.push(".");
-    name.push(one_saves::EXTENSION);
-    dir.with_file_name(name)
 }
 
 /// The archive the folders above a backup say it holds: JKSM's `Saves` and `ExtData`, Checkpoint's
@@ -439,30 +430,4 @@ fn make_path(root: &Path, segments: &[String]) -> Result<PathBuf, Box<dyn std::e
         make_dir(&dir, true)?;
     }
     Ok(dir)
-}
-
-fn make_dir(dir: &Path, force: bool) -> Fallible {
-    match std::fs::create_dir(dir) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            let metadata = std::fs::symlink_metadata(dir)?;
-            if metadata.file_type().is_symlink() || !metadata.is_dir() {
-                return Err(format!(
-                    "{} is in the way, and is not a folder",
-                    crate::printable(&dir.display().to_string())
-                )
-                .into());
-            }
-            if force {
-                Ok(())
-            } else {
-                Err(format!(
-                    "{} already exists; pass --force to write into it",
-                    crate::printable(&dir.display().to_string())
-                )
-                .into())
-            }
-        }
-        Err(error) => Err(error.into()),
-    }
 }

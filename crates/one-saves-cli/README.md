@@ -62,6 +62,37 @@ $ 1saves extract "Explorers of Sky.1saves" --to retroarch --core desmume
 Explorers of Sky.1saves -> Explorers of Sky.dsv (save for DeSmuME in RetroArch, 262266 bytes)
 ```
 
+Dolphin keeps a GameCube card as a folder unless told otherwise, `GC/<region>/Card A`, with a `.gci`
+in it for each save. `convert` takes the folder and makes the bundle a raw card of the same saves
+would be, so `extract` writes a `.raw` from it, or with `--to gci` a folder, whichever the card came
+as. `--role memcard-2` says the card was slot B's:
+
+```console
+$ 1saves convert "GC/USA/Card A" --from dolphin
+GC/USA/Card A -> GC/USA/Card A.1saves (GameCube GCI folder, 2 save(s), 123702 bytes)
+$ 1saves extract "GC/USA/Card A.1saves" --to gci -o "Card A"
+GC/USA/Card A.1saves -> Card A (GameCube GCI folder, 2 save(s))
+$ 1saves extract "GC/USA/Card A.1saves" -o card.raw
+GC/USA/Card A.1saves -> card.raw (GameCube memory card, 16777216 bytes)
+```
+
+The files are named as Dolphin names them. With `--force` they go into a folder already there, where
+a save it has already is written over in the file it is in, since Dolphin loads only the first of two.
+A folder holding two files of one save, a file cut short or more than a card has room for is refused
+rather than read in part. F-Zero GX and Phantasy Star Online sign a save for the card it is on and
+refuse it on any other, so a `.raw` has theirs signed for it, as Dolphin signs them for a folder.
+
+One `.gci` on its own, as Dolphin and card managers export a save and people share one, makes a card
+holding that save. `extract --to gci` writes the file back where `--output` names a `.gci`, and a
+folder with the file in it otherwise:
+
+```console
+$ 1saves convert melee.gci
+melee.gci -> melee.1saves (GameCube GCI, 1 save(s), 90554 bytes)
+$ 1saves extract melee.1saves --to gci -o back.gci
+melee.1saves -> back.gci (GameCube GCI, 90176 bytes)
+```
+
 A 3DS save is a folder. One a save manager backed up is read as the archive the folders above it
 name, JKSM's `Saves` or `ExtData` and Checkpoint's `saves` or `extdata`, and `--extdata` carries
 the extdata beside the save archive. Citra's and Azahar's folders are read the same way, with the

@@ -198,6 +198,68 @@ pub fn write_onto(format: Format, bundle: &Bundle, there: &[u8]) -> Result<Vec<u
     }
 }
 
+/// A save in a file of its own, as an emulator that keeps a card as a folder keeps each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveFile {
+    /// The file's name, its extension included.
+    pub name: String,
+    /// What it holds.
+    pub data: Vec<u8>,
+}
+
+/// Reads one save in a file of its own, as the card it would be alone on.
+///
+/// Only a GameCube save is read that way: a `.gci`, which carries the card's own entry for the save
+/// and so all a card needs to take it. Every other format is refused.
+#[cfg_attr(not(feature = "gc"), allow(unused_variables))]
+pub fn read_save(format: Format, bytes: &[u8], options: &CardOptions) -> Result<Bundle> {
+    match format {
+        #[cfg(feature = "gc")]
+        Format::GcCard => gc::read_save(bytes, options),
+        #[cfg(not(feature = "gc"))]
+        Format::GcCard => Err(format.unsupported()),
+        other => {
+            Err(Error::NotConvertible(format!("one save off a {} is not a file this reads", other.label())))
+        }
+    }
+}
+
+/// Reads a card an emulator keeps as a folder, one file per save, into the bundle the card would be.
+///
+/// Only a GameCube card is kept that way by anything this reads: Dolphin's GCI folder, whose files
+/// are its `.gci`s. Every other format is refused.
+#[cfg_attr(not(feature = "gc"), allow(unused_variables))]
+pub fn read_folder(format: Format, files: &[SaveFile], options: &CardOptions) -> Result<Bundle> {
+    match format {
+        #[cfg(feature = "gc")]
+        Format::GcCard => gc::read_folder(files, options),
+        #[cfg(not(feature = "gc"))]
+        Format::GcCard => Err(format.unsupported()),
+        other => Err(not_a_folder(other)),
+    }
+}
+
+/// Writes a card bundle as the folder an emulator keeps the card as, one file per save.
+///
+/// `there` is what the folder holds already, which is nothing for a new one. A save that is among
+/// them is written over in the file it is in, whatever that is called, and no other file is taken.
+/// Only each one's directory entry is looked at, so its first 64 bytes are enough.
+#[cfg_attr(not(feature = "gc"), allow(unused_variables))]
+pub fn write_folder(format: Format, bundle: &Bundle, there: &[SaveFile]) -> Result<Vec<SaveFile>> {
+    refuse_a_device(format, bundle)?;
+    match format {
+        #[cfg(feature = "gc")]
+        Format::GcCard => gc::write_folder(bundle, there),
+        #[cfg(not(feature = "gc"))]
+        Format::GcCard => Err(format.unsupported()),
+        other => Err(not_a_folder(other)),
+    }
+}
+
+fn not_a_folder(format: Format) -> Error {
+    Error::NotConvertible(format!("a {} is kept as one file, not as a folder", format.label()))
+}
+
 /// A device is several components, and only a MiSTer NeoGeo save is one file holding more than a
 /// card. Any other format handed one would read its components as saves.
 fn refuse_a_device(format: Format, bundle: &Bundle) -> Result<()> {

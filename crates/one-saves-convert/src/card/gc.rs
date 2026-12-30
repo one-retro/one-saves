@@ -6,14 +6,30 @@
 //!
 //! Slot A is [`memcard-1`](one_saves_registry::role) and Slot B is `memcard-2`. The registry keeps
 //! one numbering convention rather than mirroring each console's silkscreen.
+//!
+//! # A GCI folder
+//!
+//! Dolphin keeps a card as a folder unless told otherwise, `GC/<region>/Card A`, with each save in a
+//! `.gci` of its own: the directory entry, then the save's blocks. [`read_folder`] reads one into
+//! the bundle the card would be and [`write_folder`] writes any GameCube card as one. The folder is
+//! the card less its header, which Dolphin makes afresh each time a game boots, so the bundle has no
+//! `system_area`.
+//!
+//! One `.gci` on its own is how a single save is passed around: Dolphin and most card managers
+//! export one. [`read_save`] reads it as a folder holding that file alone.
 
-use gc_memcard::{CardBuilder, ENTRY_LEN, MemoryCard, Save};
+use std::collections::HashSet;
+
+use gc_memcard::{
+    BLOCK, CardBuilder, ENTRY_LEN, KNOWN_SIZES, MAX_ENTRIES, MemoryCard, RESERVED_BLOCKS, Save,
+};
 use one_saves::extension::{Dirent, DirentGcMc};
-use one_saves::{Bundle, Game};
+use one_saves::{Bundle, Game, Part};
 
 use crate::CardOptions;
 use crate::card::{
-    card_header, card_image_part, image_only, modified_only, nested_saves, path_of_name, save_part_with,
+    SaveFile, card_header, card_image_part, image_only, modified_only, nested_saves, path_of_name,
+    save_part_with,
 };
 use crate::detect::Format;
 use crate::error::{Error, Result};
@@ -21,6 +37,16 @@ use crate::label::{ascii_field, value as label};
 
 /// What the format is called, for error messages.
 const FORMAT: &str = Format::GcCard.label();
+
+/// What a folder of them is called, for the same.
+const FOLDER: &str = "GameCube GCI folder";
+
+/// What one of its files is called.
+const GCI: &str = "GameCube GCI";
+
+/// How many blocks a GCI folder has for saves. Dolphin presents one to a game as the largest card
+/// there is, unless its settings were edited to say otherwise.
+const FOLDER_BLOCKS: usize = KNOWN_SIZES[KNOWN_SIZES.len() - 1] - RESERVED_BLOCKS;
 
 /// The card format slug a bundle carries.
 pub const CARD_FORMAT: &str = match Format::GcCard.card_format() {
@@ -183,44 +209,50 @@ fn modified_at(dirent: &[u8]) -> Option<i64> {
     (seconds != 0).then(|| GC_EPOCH + i64::from(seconds))
 }
 
+/// The part one save becomes, `id` being its place in the bundle and `slot` its place in the
+/// card's directory.
+fn part_of(save: &Save, id: usize, slot: usize, options: &CardOptions) -> Result<Part> {
+    // A GameCube save is opened by game code plus maker code plus filename, so the serial is
+    // the pair rather than either alone. A save with no game code has no game, rather than an
+    // empty one, which the format refuses.
+    let game = (!save.game_code.is_empty())
+        .then(|| Game::default().serial(format!("{}{}", save.game_code, save.maker_code)));
+
+    // The picture travels with the save, so it goes in the header of the bundle that *is* the
+    // save rather than on the card's part naming it.
+    let mut inner = one_saves::Extensions::new();
+    #[cfg(feature = "icon")]
+    if let Some(icon) = pictures(&save.dirent, &save.data) {
+        inner.insert(icon);
+    }
+    if let Some(label) = comments(&save.dirent, &save.data) {
+        inner.insert(label);
+    }
+    let mut part = save_part_with(Format::GcCard, id, save.data.clone(), game, options, inner)?
+        .slot(u64::try_from(slot).expect("slot fits"))
+        .dirent(save.dirent.clone());
+    part.path = path_of_name(&save.filename);
+    // The directory's own record of the save, which is the card's rather than the save's, so
+    // it rides on the part beside the raw entry rather than in the nested bundle's header.
+    if let Some(seconds) = modified_at(&save.dirent) {
+        part.extensions.insert(modified_only(seconds, None));
+    }
+    // And the entry field by field, for a writer that has to build one.
+    if let Some(fields) =
+        <&[u8; ENTRY_LEN]>::try_from(save.dirent.as_slice()).ok().and_then(DirentGcMc::from_entry)
+    {
+        part.extensions.insert(fields);
+    }
+    Ok(part)
+}
+
 /// Reads a card into a bundle: one nested bundle per save.
 pub fn read(bytes: &[u8], options: &CardOptions) -> Result<Bundle> {
     let card = MemoryCard::parse(bytes).map_err(into_error)?;
 
     let mut parts = Vec::new();
     for save in card.saves() {
-        // A GameCube save is opened by game code plus maker code plus filename, so the serial is
-        // the pair rather than either alone. A save with no game code has no game, rather than an
-        // empty one, which the format refuses.
-        let game = (!save.game_code.is_empty())
-            .then(|| Game::default().serial(format!("{}{}", save.game_code, save.maker_code)));
-
-        // The picture travels with the save, so it goes in the header of the bundle that *is* the
-        // save rather than on the card's part naming it.
-        let mut inner = one_saves::Extensions::new();
-        #[cfg(feature = "icon")]
-        if let Some(icon) = pictures(&save.dirent, &save.data) {
-            inner.insert(icon);
-        }
-        if let Some(label) = comments(&save.dirent, &save.data) {
-            inner.insert(label);
-        }
-        let mut part = save_part_with(Format::GcCard, parts.len(), save.data.clone(), game, options, inner)?
-            .slot(u64::try_from(save.slot).expect("slot fits"))
-            .dirent(save.dirent.clone());
-        part.path = path_of_name(&save.filename);
-        // The directory's own record of the save, which is the card's rather than the save's, so
-        // it rides on the part beside the raw entry rather than in the nested bundle's header.
-        if let Some(seconds) = modified_at(&save.dirent) {
-            part.extensions.insert(modified_only(seconds, None));
-        }
-        // And the entry field by field, for a writer that has to build one.
-        if let Some(fields) =
-            <&[u8; ENTRY_LEN]>::try_from(save.dirent.as_slice()).ok().and_then(DirentGcMc::from_entry)
-        {
-            part.extensions.insert(fields);
-        }
-        parts.push(part);
+        parts.push(part_of(save, parts.len(), save.slot, options)?);
     }
 
     if parts.is_empty() {
@@ -240,11 +272,80 @@ pub fn read(bytes: &[u8], options: &CardOptions) -> Result<Bundle> {
     ))
 }
 
+/// Reads one `.gci` into the bundle of a card holding that save and nothing else.
+///
+/// The file says nothing of the card it came off, so the bundle is the one a GCI folder holding only
+/// this file makes: its card is the largest there is, and has no header.
+pub fn read_save(bytes: &[u8], options: &CardOptions) -> Result<Bundle> {
+    let save = gc_memcard::read_gci(bytes).map_err(|e| match e {
+        gc_memcard::Error::NotAGci(why) => Error::NotThisFormat { format: GCI, why },
+        other => into_error(other),
+    })?;
+    folder_bundle(&[save], options)
+}
+
+/// Reads a GCI folder into the bundle its card would be: one nested bundle per `.gci`.
+///
+/// The files are taken in the order of their names, which is the order Dolphin files them in the
+/// directory it shows a game, and each save's `slot` is its place in that. The names say nothing
+/// else: a save is what its entry says it is.
+///
+/// Dolphin passes over a file it cannot use and a second one holding the same save, and leaves out
+/// what does not fit. Here each is an error naming the file, since a save left out quietly is one
+/// its owner believes they have kept.
+pub fn read_folder(files: &[SaveFile], options: &CardOptions) -> Result<Bundle> {
+    let refuse = |why: String| Error::NotThisFormat { format: FOLDER, why };
+    if files.is_empty() {
+        return Err(refuse("it holds no .gci files".into()));
+    }
+    if files.len() > MAX_ENTRIES {
+        return Err(refuse(format!("it holds {} saves, and a card holds {MAX_ENTRIES}", files.len())));
+    }
+    let mut files: Vec<&SaveFile> = files.iter().collect();
+    files.sort_by(|a, b| a.name.cmp(&b.name));
+
+    let mut saves: Vec<Save> = Vec::new();
+    for (index, file) in files.iter().enumerate() {
+        let save = gc_memcard::read_gci(&file.data)
+            .map_err(|e| Error::Corrupt { format: FOLDER, why: format!("{}: {e}", file.name) })?;
+        // One save is read per file, so a save's place among them is its file's.
+        if let Some(twin) =
+            saves[..index].iter().position(|other| gc_memcard::is_same_save(&other.dirent, &save.dirent))
+        {
+            return Err(refuse(format!(
+                "{} and {} are the same save to a GameCube, which loads only the first; take one of \
+                 them out",
+                files[twin].name, file.name
+            )));
+        }
+        saves.push(save);
+    }
+    let blocks: usize = saves.iter().map(|save| save.data.len() / BLOCK).sum();
+    if blocks > FOLDER_BLOCKS {
+        return Err(refuse(format!(
+            "its saves take {blocks} blocks, and the largest card has {FOLDER_BLOCKS}"
+        )));
+    }
+
+    folder_bundle(&saves, options)
+}
+
+/// The bundle a GCI folder of these saves is, in this order.
+fn folder_bundle(saves: &[Save], options: &CardOptions) -> Result<Bundle> {
+    let parts = saves
+        .iter()
+        .enumerate()
+        .map(|(index, save)| part_of(save, index, index, options))
+        .collect::<Result<_>>()?;
+    Ok(Bundle::new(card_header(Format::GcCard, FOLDER_BLOCKS * BLOCK, None, options), parts))
+}
+
 /// Writes a bundle back out as a raw card image.
 ///
 /// The directory, the allocation table, both their mirrors and every checksum are regenerated. The
 /// header block is kept from `system_area` when the bundle carries one, so the card's flash serial
-/// survives.
+/// survives. One that carries none, as a GCI folder's does not, gets a header made for it, and the
+/// saves a game signs for the card they are on are signed for that one.
 pub fn write(bundle: &Bundle) -> Result<Vec<u8>> {
     // A card with nothing on it carries a whole-card image rather than nested saves, and writing
     // it back is a byte copy.
@@ -252,7 +353,10 @@ pub fn write(bundle: &Bundle) -> Result<Vec<u8>> {
         return Ok(image);
     }
 
+    let saves = saves_of(bundle)?;
     let mut builder = CardBuilder::new();
+    // Only read where there is no header block to say.
+    builder.shift_jis(is_shift_jis(bundle, &saves));
     if let Some(card) = bundle.header.card.as_ref() {
         if let Some(area) = card.system_area.as_ref() {
             builder.header_block(area.clone());
@@ -261,6 +365,112 @@ pub fn write(bundle: &Bundle) -> Result<Vec<u8>> {
             builder.capacity(capacity);
         }
     }
+    for save in saves {
+        builder.add(save);
+    }
+    builder.build().map_err(into_error)
+}
+
+/// Writes a GameCube card as a GCI folder: one `.gci` per save, named as Dolphin names a new one,
+/// `<maker>-<game>-<name>.gci`.
+///
+/// `there` is what the folder already holds. A save that is among them goes in the file it is in,
+/// under whatever name that has, as Dolphin writes one back: put beside it, there would be two of
+/// the save and Dolphin would load the first. A name another save's file has is not taken.
+///
+/// The card's header has no place in a folder. Dolphin makes one when a game boots, and signs the
+/// saves that need it for that.
+pub fn write_folder(bundle: &Bundle, there: &[SaveFile]) -> Result<Vec<SaveFile>> {
+    match bundle.header.card.as_ref().map(|card| card.format.as_str()) {
+        Some(CARD_FORMAT) => {}
+        Some(other) => {
+            return Err(Error::NotConvertible(format!("it is a {other}, and a {FOLDER} is a {CARD_FORMAT}")));
+        }
+        None => return Err(Error::NotConvertible(format!("it is not a card, which a {FOLDER} is"))),
+    }
+    let saves = match image_only(bundle)? {
+        Some(image) => MemoryCard::parse(&image).map_err(into_error)?.into_saves(),
+        None => saves_of(bundle)?,
+    };
+    let shift_jis = is_shift_jis(bundle, &saves);
+
+    let mut there: Vec<&SaveFile> = there.iter().collect();
+    there.sort_by(|a, b| a.name.cmp(&b.name));
+    // Lowercase, since the folder may be on a filesystem that takes two cases for one name.
+    let mut taken: HashSet<String> = there.iter().map(|file| file.name.to_lowercase()).collect();
+    let mut files = Vec::with_capacity(saves.len());
+    for save in &saves {
+        let data = gc_memcard::write_gci(save);
+        let name = if let Some(at) = there.iter().position(|file| gc_memcard::is_same_save(&file.data, &data))
+        {
+            there.remove(at).name.clone()
+        } else {
+            let mut stem = gci_stem(&data[..ENTRY_LEN], shift_jis);
+            // Dolphin's own way out of a name that is taken.
+            while !taken.insert(format!("{stem}.gci").to_lowercase()) {
+                stem.push('0');
+            }
+            format!("{stem}.gci")
+        };
+        files.push(SaveFile { name, data });
+    }
+    Ok(files)
+}
+
+/// What Dolphin names the file it keeps a new save in, without the extension.
+///
+/// The codes and the name are the entry's, up to the first NUL of each, with what a filesystem will
+/// not take written as `__3a__`, the character's number between underscores, and a `__` that was
+/// there already as two of those.
+fn gci_stem(entry: &[u8], shift_jis: bool) -> String {
+    use std::fmt::Write as _;
+    let field = |range: std::ops::Range<usize>| {
+        let field = &entry[range];
+        file_name_text(field.split(|&byte| byte == 0).next().unwrap_or_default(), shift_jis)
+    };
+    let name = format!("{}-{}-{}", field(4..6), field(0..4), field(8..40)).replace("__", "__5f____5f__");
+    name.chars().fold(String::with_capacity(name.len()), |mut out, character| {
+        if character.is_control() || r#""*/:<>?\|"#.contains(character) {
+            write!(out, "__{:02x}__", u32::from(character)).expect("writing to a String");
+        } else {
+            out.push(character);
+        }
+        out
+    })
+}
+
+/// Text off a card for a file's name, in the character set the card is formatted for: Shift-JIS on a
+/// Japanese console, and Windows-1252 everywhere else.
+#[cfg(feature = "shift-jis")]
+fn file_name_text(bytes: &[u8], shift_jis: bool) -> String {
+    let encoding = if shift_jis { encoding_rs::SHIFT_JIS } else { encoding_rs::WINDOWS_1252 };
+    encoding.decode_without_bom_handling(bytes).0.into_owned()
+}
+
+/// Without a decoder, each byte is the character of that number. Only the file's name is at stake,
+/// which Dolphin does not read: it takes the save's from the entry.
+#[cfg(not(feature = "shift-jis"))]
+fn file_name_text(bytes: &[u8], _: bool) -> String {
+    bytes.iter().copied().map(char::from).collect()
+}
+
+/// Whether the card is formatted for Shift-JIS, as a Japanese console formats one.
+///
+/// Its header says. One with no header, which is what a GCI folder is, is a Japanese console's when
+/// every save on it is a Japanese game's, by the region its game code ends in: a console opens only
+/// its own region's games, and refuses a card formatted for the other character set, offering to
+/// format it.
+fn is_shift_jis(bundle: &Bundle, saves: &[Save]) -> bool {
+    if let Some(area) = bundle.header.card.as_ref().and_then(|card| card.system_area.as_ref()) {
+        return gc_memcard::is_shift_jis(area);
+    }
+    let region = |save: &Save| save.dirent.get(3).or_else(|| save.game_code.as_bytes().get(3)).copied();
+    !saves.is_empty() && saves.iter().all(|save| region(save) == Some(b'J'))
+}
+
+/// The saves a card bundle holds, each with the entry to write for it where it has one.
+fn saves_of(bundle: &Bundle) -> Result<Vec<Save>> {
+    let mut saves = Vec::new();
     for save in nested_saves(bundle)? {
         // Only reached for a save that arrived without an entry; one that has an entry carries its
         // codes inside it, verbatim.
@@ -275,7 +485,7 @@ pub fn write(bundle: &Bundle) -> Result<Vec<u8>> {
             )));
         }
         let (game_code, maker_code) = serial.split_at_checked(serial.len().min(4)).unwrap_or((&serial, ""));
-        builder.add(Save {
+        saves.push(Save {
             slot: 0,
             game_code: game_code.to_owned(),
             maker_code: maker_code.to_owned(),
@@ -284,7 +494,7 @@ pub fn write(bundle: &Bundle) -> Result<Vec<u8>> {
             data: save.bytes,
         });
     }
-    builder.build().map_err(into_error)
+    Ok(saves)
 }
 
 /// The entry a save's [`x.1sav.dirent.gc-mc`](DirentGcMc) fields make, dated by its

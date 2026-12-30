@@ -9,6 +9,7 @@ use one_saves::extension::{Civil, SHOWN_BYTES, SHOWN_CHARS};
 use one_saves::{Archive, Bundle, Game, Name, Origin, Part, PartKind, Recorded, Source, TakenWith};
 use one_saves_convert::{Format, Profile, card, detect, n64dd, raw};
 
+mod gci;
 mod n64;
 mod nds;
 mod state;
@@ -30,6 +31,11 @@ enum Command {
     /// case a card is built to carry them. A RetroArch, mGBA or DuckStation state is recognised
     /// as one, and RetroArch's thumbnail beside it is taken along. A Saturn's internal memory
     /// takes the `.bcr` cart and `.smpc` clock Mednafen keeps beside it along, as one device.
+    ///
+    /// A `.gci`, one GameCube save on its own, makes a card holding that save.
+    ///
+    /// The input may be a folder too: a GameCube card as Dolphin keeps one, a `.gci` for each save,
+    /// or a 3DS save's files.
     Convert(Box<Convert>),
     /// Write a bundle back out in the format it came from: a save, a card, an emulator's state
     /// file, or a screenshot's image.
@@ -57,7 +63,7 @@ struct FileArg {
 
 #[derive(Args)]
 struct Convert {
-    /// The save or card to read.
+    /// The save or card to read, or the folder an emulator or a save manager keeps it as.
     input: PathBuf,
     /// Where to write the bundle. Defaults to the input with a .1saves extension.
     #[arg(short, long)]
@@ -215,6 +221,10 @@ struct Extract {
     /// several cores for the system needs `--core` only where they would write the save
     /// differently.
     ///
+    /// For a GameCube card, `gci` writes the folder Dolphin keeps one as, a file for each save, into
+    /// a new folder or with `--force` into one already there. With `--output` naming a `.gci`, it
+    /// writes the card's one save as that file. Anything else writes a `.raw`.
+    ///
     /// For a state, the emulator to rebuild its file for: retroarch, mgba or duckstation. A state
     /// loads only into the core that took it, so it is refused for an emulator that does not run
     /// that core.
@@ -355,8 +365,11 @@ type Fallible = Result<(), Box<dyn std::error::Error>>;
 
 fn run(cli: Cli) -> Fallible {
     match cli.command {
-        // A 3DS save is a folder of files, or a card's memory `--system` names, and goes its own way.
-        Command::Convert(args) => three_ds::convert(&args).unwrap_or_else(|| convert(*args)),
+        // A folder is a GameCube card Dolphin keeps as one, or a 3DS save. A `.gci` is a save out of
+        // the first, and `--system` names a 3DS card's memory. Each goes its own way.
+        Command::Convert(args) => {
+            gci::convert(&args).or_else(|| three_ds::convert(&args)).unwrap_or_else(|| convert(*args))
+        }
         Command::Extract(args) => extract(args),
         Command::New(args) => new_card(&args),
         Command::Inspect(args) => inspect(&args.file),
@@ -415,6 +428,43 @@ fn create_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     file.write_all(bytes).and_then(|()| file.sync_all()).inspect_err(|_| {
         let _ = std::fs::remove_file(path);
     })
+}
+
+/// `<folder>.1saves` beside a folder, or `<unnamed>.1saves` for one whose path ends in no name, as
+/// `.` does. Not `with_extension`, which would cut a name such as `Fantasy Life (v1.1)` at its dot.
+fn bundle_beside(dir: &Path, unnamed: &str) -> PathBuf {
+    let mut name = dir.file_name().map_or_else(|| unnamed.into(), std::ffi::OsStr::to_os_string);
+    name.push(".");
+    name.push(one_saves::EXTENSION);
+    dir.with_file_name(name)
+}
+
+/// Makes a folder to write into. One already there is an error without `force`, and one that is a
+/// link always is, since it would carry what is written under it somewhere else.
+fn make_dir(dir: &Path, force: bool) -> Fallible {
+    match std::fs::create_dir(dir) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let metadata = std::fs::symlink_metadata(dir)?;
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                return Err(format!(
+                    "{} is in the way, and is not a folder",
+                    printable(&dir.display().to_string())
+                )
+                .into());
+            }
+            if force {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{} already exists; pass --force to write into it",
+                    printable(&dir.display().to_string())
+                )
+                .into())
+            }
+        }
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// A file found beside the input rather than named on the command line, or `None` when there is
@@ -730,8 +780,13 @@ fn parts_of(bundle: &Bundle) -> String {
 /// Writes a bundle `convert` made where the input says, and says what it was read as.
 fn write_converted(args: &Convert, bundle: &Bundle, label: &str) -> Fallible {
     let output = args.output.clone().unwrap_or_else(|| args.input.with_extension(one_saves::EXTENSION));
+    write_converted_to(args, &output, bundle, label)
+}
+
+/// The same, for an input whose bundle is not named by swapping its extension.
+fn write_converted_to(args: &Convert, output: &Path, bundle: &Bundle, label: &str) -> Fallible {
     let encoded = bundle.to_vec()?;
-    write_out(&output, &encoded, args.force)?;
+    write_out(output, &encoded, args.force)?;
     println!(
         "{} -> {} ({label}, {}, {} bytes)",
         args.input.display(),
@@ -1196,6 +1251,11 @@ fn extract(args: Extract) -> Fallible {
     // A 3DS save is a folder of files, or a card's memory and the SD files beside it.
     if let Some(form) = one_saves_convert::three_ds::form_of(&bundle) {
         return three_ds::extract(&args, &bundle, form);
+    }
+
+    // A GameCube card writes back as a card unless the folder Dolphin keeps one as is asked for.
+    if gci::is_asked_for(&args) {
+        return gci::extract(&args, &bundle);
     }
 
     // A drive's disk and clock, and a Saturn's three files, are written as their emulators keep
