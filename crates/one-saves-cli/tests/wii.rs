@@ -309,3 +309,55 @@ fn a_link_in_a_save_is_refused() {
     std::os::unix::fs::symlink(root.join("secret"), &link).unwrap();
     assert!(refused(&root, &["convert", "Wii"]).contains("a link"));
 }
+
+/// A folder someone else put together could link to the user's own NAND or SD card, and the user
+/// share the bundle believing it held what they were given.
+#[cfg(unix)]
+#[test]
+fn a_link_on_the_way_to_a_save_is_not_followed() {
+    use std::os::unix::fs::symlink;
+
+    let root = scratch("links-above");
+    nand(&root.join("mine"));
+    put(&root, "mine/private/wii/title/RMGE/data.bin", &export(DISC, &[], &[file("game.bin", b"mine")]));
+    put(&root, "mine/private/wii/app/RMGE/x.bin", b"mine");
+    put(&root, "mine/data/banner.bin", &banner("Mine", ""));
+    let mine = root.join("mine");
+
+    // Each folder holds one link, at each place on the way to a save.
+    for (nth, (at, to)) in [
+        ("title", "title"),
+        ("title/00010000", "title/00010000"),
+        ("title/00010000/524d4745", "title/00010000/524d4745"),
+        ("title/00010000/524d4745/data", "title/00010000/524d4745/data"),
+        ("private", "private"),
+        ("private/wii", "private/wii"),
+        ("private/wii/title", "private/wii/title"),
+        ("private/wii/title/RMGE", "private/wii/title/RMGE"),
+        ("private/wii/title/RMGE/data.bin", "private/wii/title/RMGE/data.bin"),
+        ("data", "data"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let given = root.join(format!("given-{nth}"));
+        std::fs::create_dir_all(given.join(at).parent().unwrap()).unwrap();
+        symlink(mine.join(to), given.join(at)).unwrap();
+        let given = given.to_str().unwrap();
+        for arguments in [&["convert", given, "-o", "out.1saves"][..], &["convert", given, "--system", "wii"]]
+        {
+            refused(&root, arguments);
+        }
+        assert!(!root.join("out.1saves").exists(), "{at}");
+    }
+
+    // Nor by --sd-files, from the card's root.
+    put(&root, "save/banner.bin", &banner("Given", ""));
+    for (name, at) in [("card-private", "private"), ("card-wii", "private/wii")] {
+        let card = root.join(name);
+        std::fs::create_dir_all(card.join(at).parent().unwrap()).unwrap();
+        symlink(mine.join(at), card.join(at)).unwrap();
+        let error = refused(&root, &["convert", "save", "--sd-files", name, "-o", "out.1saves"]);
+        assert!(error.contains("private/wii folder"), "{error}");
+    }
+}

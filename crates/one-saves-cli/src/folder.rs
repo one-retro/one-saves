@@ -1,6 +1,6 @@
 //! A save that is a folder of files, as a 3DS's and a Wii's are: reading one and writing one.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::{Fallible, make_dir};
 
@@ -74,6 +74,39 @@ pub(crate) fn walk(dir: &Path, name: impl Fn(&str) -> String) -> Result<Folder, 
     Ok(found)
 }
 
+/// The folder `segments` name under `root`, where every one of them is there and is a folder. A link
+/// is not one, wherever on the way it is: the user named `root`, and what a link in it points at is
+/// something they did not.
+pub(crate) fn below(root: &Path, segments: &[&str]) -> Option<PathBuf> {
+    let mut dir = root.to_path_buf();
+    for segment in segments {
+        dir.push(segment);
+        if !std::fs::symlink_metadata(&dir).is_ok_and(|metadata| metadata.is_dir()) {
+            return None;
+        }
+    }
+    Some(dir)
+}
+
+/// Refuses a name out of a bundle that would not land in the folder it is joined onto, as itself.
+///
+/// A path's segments hold no separator and are never `.` or `..`, and on a Unix that is enough. On
+/// Windows `C:save` begins with a drive, so joining it leaves the folder altogether, and `a:b` is a
+/// stream hidden behind the file `a`.
+pub(crate) fn plain_name(name: &str) -> Result<&str, String> {
+    if is_plain_name(name, cfg!(windows)) {
+        Ok(name)
+    } else {
+        Err(format!("refusing to write {name:?}, which is not a plain file name here"))
+    }
+}
+
+fn is_plain_name(name: &str, windows: bool) -> bool {
+    let mut components = Path::new(name).components();
+    matches!((components.next(), components.next()), (Some(Component::Normal(only)), None) if only == name)
+        && !(windows && name.contains(':'))
+}
+
 /// The name of each folder from the root down to `dir`.
 pub(crate) fn names_of(dir: &Path) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let absolute = std::path::absolute(dir)?;
@@ -84,20 +117,55 @@ pub(crate) fn names_of(dir: &Path) -> Result<Vec<String>, Box<dyn std::error::Er
 pub(crate) fn write_file(root: &Path, segments: &[String], data: &[u8], force: bool) -> Fallible {
     let (name, parents) = segments.split_last().ok_or("a file with no name")?;
     let dir = make_path(root, parents)?;
-    crate::write_out(&dir.join(name), data, force)
+    crate::write_out(&dir.join(plain_name(name)?), data, force)
 }
 
 /// Makes each directory of `segments` under `root`, and says where it ended.
 ///
-/// A path's segments are never `.` or `..` and hold no separator, so each lands inside the one
-/// before it. `root` is new, or the caller passed `--force`, so a directory already there was made
+/// Each is a [`plain_name`], so it lands inside the one before it. `root` is new, or the caller passed `--force`, so a directory already there was made
 /// by an earlier file or is the caller's to write into; one that is a link is still refused, since
 /// it would carry what is written under it somewhere else.
 pub(crate) fn make_path(root: &Path, segments: &[String]) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let mut dir = root.to_path_buf();
     for segment in segments {
-        dir.push(segment);
+        dir.push(plain_name(segment)?);
         make_dir(&dir, true)?;
     }
     Ok(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_that_leaves_its_folder_is_refused() {
+        for windows in [false, true] {
+            assert!(is_plain_name("st_080105_0000.bin", windows));
+            assert!(is_plain_name("a b..c", windows));
+            for name in ["", ".", "..", "/", "/etc", "a/b", "a/"] {
+                assert!(!is_plain_name(name, windows), "{name:?}");
+            }
+        }
+        // A drive, a path on one, and a stream behind a file.
+        for name in ["C:", "C:save.bin", "save.bin:hidden"] {
+            assert!(!is_plain_name(name, true), "{name:?}");
+            // On a Unix each is only a name.
+            #[cfg(unix)]
+            assert!(is_plain_name(name, false), "{name:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_in_a_bundles_path_writes_nothing() {
+        let root = std::env::temp_dir().join(format!("1saves-folder-drive-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        for segments in [&["C:escaped.bin"][..], &["C:", "escaped.bin"], &["save.bin:hidden"]] {
+            let segments: Vec<String> = segments.iter().map(|&segment| segment.to_owned()).collect();
+            assert!(write_file(&root, &segments, b"x", true).is_err(), "{segments:?}");
+        }
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+    }
 }

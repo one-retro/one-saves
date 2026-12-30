@@ -124,6 +124,8 @@ fn find(args: &Convert) -> Result<Option<Found>, Box<dyn std::error::Error>> {
 /// The saves below a folder: an export in it, as SaveGame Manager GX and a title's folder on an SD
 /// card keep one, a title of a NAND whose root it is, and an export on an SD card whose root it is.
 /// `extract` writes the last two, so it reads back what it wrote.
+///
+/// Every folder looked in is a real one, not a link: see [`folder::below`].
 fn saves_below(root: &Path) -> Result<Vec<Found>, Box<dyn std::error::Error>> {
     let mut found = Vec::new();
     let mut add_export = |dir: &Path| {
@@ -133,13 +135,13 @@ fn saves_below(root: &Path) -> Result<Vec<Found>, Box<dyn std::error::Error>> {
         }
     };
     add_export(root);
-    for (_, title) in folders_in(&root.join("private/wii/title"))? {
+    for (_, title) in folders_in(root, &["private", "wii", "title"])? {
         add_export(&title);
     }
-    for (high, group) in folders_in(&root.join("title"))? {
-        for (low, title) in folders_in(&group)? {
-            let data = title.join("data");
+    for (high, group) in folders_in(root, &["title"])? {
+        for (low, title) in folders_in(&group, &[])? {
             if let Some(id) = wii::title_id_of_names(&high, &low)
+                && let Some(data) = folder::below(&title, &["data"])
                 && std::fs::read_dir(&data).is_ok_and(|mut entries| entries.next().is_some())
             {
                 found.push(Found::Title { data, title_id: Some(id) });
@@ -147,27 +149,20 @@ fn saves_below(root: &Path) -> Result<Vec<Found>, Box<dyn std::error::Error>> {
         }
     }
     // `extract` writes the files of a title it has no ID for in a folder of their own.
-    let data = root.join("data");
-    if peek(&data.join(wii::BANNER)).is_some_and(|bytes| wii::is_banner(&bytes)) {
+    if let Some(data) = folder::below(root, &["data"])
+        && peek(&data.join(wii::BANNER)).is_some_and(|bytes| wii::is_banner(&bytes))
+    {
         found.push(Found::Title { data, title_id: None });
     }
     Ok(found)
 }
 
-/// The folders in `dir`, by name, in the order of their names. None where it is not there. A link is
-/// not one, whatever it points at.
-fn folders_in(dir: &Path) -> Result<Vec<(String, PathBuf)>, Box<dyn std::error::Error>> {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(error)
-            if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) =>
-        {
-            return Ok(Vec::new());
-        }
-        Err(error) => return Err(error.into()),
-    };
+/// The folders in the one `segments` name under `root`, by name, in the order of their names. None
+/// where it is not there. A link is not one, whatever it points at.
+fn folders_in(root: &Path, segments: &[&str]) -> Result<Vec<(String, PathBuf)>, Box<dyn std::error::Error>> {
+    let Some(dir) = folder::below(root, segments) else { return Ok(Vec::new()) };
     let mut found = Vec::new();
-    for entry in entries {
+    for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         if entry.file_type()?.is_dir()
             && let Ok(name) = entry.file_name().into_string()
@@ -382,8 +377,8 @@ fn read_sd(dir: &Path) -> Result<Vec<SdFile>, Box<dyn std::error::Error>> {
     let names = names_of(dir)?;
     let (dir, root) = if let Some(at) = names.windows(2).rposition(|pair| pair == ["private", "wii"]) {
         (dir.to_path_buf(), names[at..].to_vec())
-    } else if dir.join("private/wii").is_dir() {
-        (dir.join("private/wii"), vec!["private".to_owned(), "wii".to_owned()])
+    } else if let Some(wii) = folder::below(dir, &["private", "wii"]) {
+        (wii, vec!["private".to_owned(), "wii".to_owned()])
     } else {
         return Err(format!(
             "{} is not in an SD card's private/wii folder, where a game's own files are",

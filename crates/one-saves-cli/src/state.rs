@@ -258,14 +258,7 @@ pub(crate) fn extract(args: &Extract, bundle: &Bundle) -> Fallible {
     let rebuilt = state::write(emulator, bundle, &stem_of(bundle, &args.input))?;
     // The name is built from what the bundle says, which is anyone's to write; the library keeps it
     // to one component, and this makes sure of it before joining it onto a directory.
-    let mut components = Path::new(&rebuilt.name).components();
-    if !matches!((components.next(), components.next()), (Some(std::path::Component::Normal(_)), None)) {
-        return Err(format!(
-            "refusing to write a state named {:?}, which is not a plain file name",
-            rebuilt.name
-        )
-        .into());
-    }
+    crate::folder::plain_name(&rebuilt.name)?;
 
     // A directory takes the emulator's own name for the file, which is where its slot is; anything
     // else is the file's path as given.
