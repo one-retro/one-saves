@@ -236,3 +236,24 @@ fn copies_of_a_disc_agree_and_the_rondo_dumps_do_not() {
     assert_eq!(values.len(), rondo.len(), "every Rondo dump its own value");
     eprintln!("{compared} copies compared, {} Rondo dumps told apart", rondo.len());
 }
+
+/// Triforce arcade games, and the ID Dolphin named each one's save files by when it was played.
+const TRIFORCE: [(&str, &str); 4] = [
+    ("F-Zero AX (Japan) (Rev E).iso", "GGGE6E"),
+    ("Mario Kart Arcade GP (USA).iso", "GKPJ6E"),
+    ("Mario Kart Arcade GP 2 (USA).iso", "GNLE82"),
+    ("Virtua Striker 4 Ver.2006 (Export).BIN", "GLLP6E"),
+];
+
+#[test]
+fn a_triforce_game_has_the_id_dolphin_gives_it() {
+    let mut checked = 0;
+    for path in files() {
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        let Some((_, expected)) = TRIFORCE.iter().find(|(known, _)| *known == name) else { continue };
+        let id = disc_id::identify_seekable(std::fs::File::open(&path).unwrap()).unwrap().expect(name);
+        assert_eq!((id.system.slug, id.serial.as_deref()), ("mame", Some(*expected)), "{name}");
+        checked += 1;
+    }
+    eprintln!("{checked} Triforce game(s) checked");
+}

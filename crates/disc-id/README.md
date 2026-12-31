@@ -17,6 +17,11 @@ the Sega CD, Saturn and Dreamcast headers, the GameCube and Wii disc header, the
 PS2 `SYSTEM.CNF`, the Neo Geo CD and PC Engine CD boot sectors. The system is the registry's, so it
 names what a save's bundle carries; the serial is what a memory card entry is keyed on.
 
+A Triforce arcade game's image opens as a GameCube disc does. `identify_seekable` finds the `boot.id`
+further in that tells it apart, and answers `mame` with the ID Dolphin names the game's saves by. The
+entry points that read only the front of an image answer `gc` for it, and so does every one of them
+for a WIA or an RVZ, which keeps that file compressed.
+
 ## I/O is the caller's
 
 `identify_prefix` takes whatever bytes a caller has from the start of the image and answers with a

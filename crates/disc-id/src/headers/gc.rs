@@ -8,6 +8,10 @@
 //! region in a block at $4E000 instead, which [`DiscHeader`] keeps beside the headers. The input is
 //! the disc's bytes from offset 0, which on these discs is all of its user data.
 //!
+//! A Triforce arcade game's disc starts with a GameCube's headers too, and nothing in them says so.
+//! Their game code is not the game's, and `gc` is not its medium.
+//! [`identify_seekable`](crate::identify_seekable) answers `mame` for one.
+//!
 //! [YAGCD](https://hitmen.c02.at/files/yagcd/yagcd/chap13.html) describes both headers,
 //! [wiibrew](https://wiibrew.org/wiki/Wii_disc) the Wii's, and Dolphin decodes their regions and
 //! text.

@@ -60,6 +60,7 @@ pub mod iso9660;
 #[cfg(feature = "redump")]
 pub mod redump;
 pub mod sector;
+mod triforce;
 
 use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::ControlFlow;
@@ -75,6 +76,9 @@ use one_saves_registry::systems;
 /// this list. Deciding that from the system a dump was filed under is what lets a caller skip
 /// reading a file it already knows is a cartridge, and a second list would answer that differently
 /// here and there the moment a system is added.
+///
+/// [`identify_seekable`] can also answer `mame`, for a Triforce arcade game. That is not here, since
+/// nearly everything filed under `mame` is a set of ROM chips and not a disc.
 pub const SYSTEMS: [System; 9] = [
     systems::SEGA_CD,
     systems::SATURN,
@@ -123,6 +127,10 @@ fn field(bytes: &[u8], at: usize, len: usize) -> Option<String> {
 ///   bytes match nothing this crate recognises, which is a real answer rather
 ///   than a failure.
 ///
+/// A Triforce arcade game's image opens as a GameCube disc does, and what tells it apart is
+/// megabytes further in. Unless `bytes` reach that far, it is answered as the GameCube disc it opens
+/// as, and [`identify_seekable`] is what tells the two apart.
+///
 /// ```
 /// use std::ops::ControlFlow;
 /// # let bytes = vec![0u8; 4096];
@@ -139,7 +147,9 @@ pub fn identify_prefix(bytes: &[u8]) -> ControlFlow<Option<DiscId>, usize> {
     // magic sits at an absolute offset and is checked before any sector maths.
     let head = prefix.head(WIA_DISC_HEAD + WIA_DISC_HEAD_LEN);
     if let Some(id) = nintendo(head) {
-        return ControlFlow::Break(Some(id));
+        // A slice does not fail to be read, and one that stops short of the answer has none.
+        let arcade = triforce::identify(io::Cursor::new(bytes), 0, bytes).ok().flatten();
+        return ControlFlow::Break(Some(arcade.unwrap_or(id)));
     }
     // A compressed Dolphin image keeps the same bytes in its header.
     if let Some(id) = wia_disc_head(head).and_then(nintendo) {
@@ -226,6 +236,12 @@ const STEP: usize = 64 * 1024;
 /// directory (which is near the front) and seeks straight to it. Two reads,
 /// whatever the depth, and the buffer stays bounded.
 ///
+/// A Triforce arcade game is found the same way. Its image opens as a GameCube disc does, so for
+/// each of those this reads the disc's file table, and where that names a `boot.id`, the file. The
+/// answer is then `mame`, with the ID Dolphin names the game's saves by, which is not the one in the
+/// disc header. A WIA or an RVZ keeps both compressed, so a Triforce game in one is still answered
+/// as a GameCube disc.
+///
 /// Reads are relative to wherever the reader already is, so a caller that has
 /// positioned on a data track partway into a single-file image stays correct.
 pub fn identify_seekable<R: Read + Seek>(mut reader: R) -> io::Result<Option<DiscId>> {
@@ -242,10 +258,13 @@ pub fn identify_seekable<R: Read + Seek>(mut reader: R) -> io::Result<Option<Dis
     // the cap so it is not even recorded, and identification reports "no" when
     // the answer is simply further in.
     if let ControlFlow::Break(Some(id)) = identify_prefix(&head) {
+        if id.system == systems::GC {
+            return Ok(Some(triforce::identify(reader, base, &head)?.unwrap_or(id)));
+        }
         return Ok(Some(id));
     }
 
-    // Otherwise, the one case that reaches deeper: a PlayStation serial living
+    // Otherwise, the other case that reaches deeper: a PlayStation serial living
     // in a file past the buffer. `find_root_file` gives its extent without
     // reading it, so this is a lookup near the front followed by one seek.
     let mut prefix = sector::Prefix::new(&head);
