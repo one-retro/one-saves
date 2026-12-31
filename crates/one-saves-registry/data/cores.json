@@ -12,6 +12,16 @@
     "family": "Other systems"
   },
   {
+    "slug": "3ds-vc-snes",
+    "name": "3DS VC SNES",
+    "kind": "standalone",
+    "systems": [
+      "snes"
+    ],
+    "aliases": [],
+    "family": "SNES"
+  },
+  {
     "slug": "4do",
     "name": "4DO",
     "kind": "standalone",
@@ -2358,6 +2368,26 @@
     ],
     "aliases": [],
     "family": "PlayStation Vita"
+  },
+  {
+    "slug": "wii-vc-n64",
+    "name": "Wii VC N64",
+    "kind": "standalone",
+    "systems": [
+      "n64"
+    ],
+    "aliases": [],
+    "family": "Nintendo 64"
+  },
+  {
+    "slug": "wii-vc-snes",
+    "name": "Wii VC SNES",
+    "kind": "standalone",
+    "systems": [
+      "snes"
+    ],
+    "aliases": [],
+    "family": "SNES"
   },
   {
     "slug": "wonderswan-mister",

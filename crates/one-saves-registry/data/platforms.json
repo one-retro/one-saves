@@ -1,5 +1,9 @@
 [
   {
+    "slug": "3ds",
+    "name": "Nintendo 3DS"
+  },
+  {
     "slug": "android",
     "name": "Android"
   },
@@ -46,6 +50,10 @@
   {
     "slug": "spruce",
     "name": "spruceOS"
+  },
+  {
+    "slug": "wii",
+    "name": "Wii"
   },
   {
     "slug": "windows",

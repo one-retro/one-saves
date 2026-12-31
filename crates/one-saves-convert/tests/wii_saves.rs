@@ -301,6 +301,24 @@ fn a_directorys_names_give_the_title() {
 }
 
 #[test]
+fn virtual_console_memory_is_from_the_emulator_in_the_title() {
+    for (system, core) in [("n64", Some("wii-vc-n64")), ("snes", Some("wii-vc-snes")), ("nes", None)] {
+        let source = wii::virtual_console_source(system);
+        assert_eq!(source.device_kind.as_ref().map(ToString::to_string).as_deref(), Some("emulator"));
+        assert_eq!(source.app.as_ref().map(ToString::to_string).as_deref(), Some("virtual-console"));
+        assert_eq!(source.platform.as_ref().map(ToString::to_string).as_deref(), Some("wii"));
+        assert_eq!(source.core.as_ref().map(ToString::to_string).as_deref(), core, "{system}");
+        // Every name is one the registries list, and the app runs the core.
+        let app = one_saves_registry::app("virtual-console").unwrap();
+        assert!(one_saves_registry::platform("wii").is_some());
+        if let Some(core) = core {
+            let core = one_saves_registry::core(core).unwrap();
+            assert!(app.runs(core) && core.systems.contains(&system), "{system}");
+        }
+    }
+}
+
+#[test]
 fn virtual_console_files_are_named_for_the_system_whose_memory_they_hold() {
     let save = files(Some(DOWNLOAD), &[("banner.bin", b""), ("RAM_NZLE", b"z"), ("savedata.bin", b"s")]);
     let Content::Files(found) = &save.content else { unreachable!() };

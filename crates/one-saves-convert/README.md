@@ -65,7 +65,8 @@ under a key every Wii shares. They are the form to carry: a console signs each e
 so two exports of one save never hash alike. Nothing here makes an export, which only a console's own
 key signs. `dolphin_permissions` reads the permissions Dolphin keeps beside its NAND. A Virtual Console
 title's save holds another system's save memory: `virtual_console_file` finds it for the N64 and the
-Super NES, and `n64::wrap_virtual_console` reads the N64's.
+Super NES, and `n64::wrap_virtual_console` reads the N64's. The emulator in the title is what wrote that
+memory, and `virtual_console_source` is the `source` that says so.
 
 Also here: ROM header parsing for Game Boy, GBC, GBA, N64, DS, SNES, NES and Mega Drive; DAT catalog
 resolution in both the Logiqx XML and ClrMamePro shapes; and emulator profiles, so `--from mgba`

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use one_saves::{BoundTo, Bundle, Header, Part, Shape, Slug};
+use one_saves::{BoundTo, Bundle, Header, Part, PartKind, Shape, Slug};
 
 /// A directory of this test's own, empty.
 fn scratch(name: &str) -> PathBuf {
@@ -62,6 +62,23 @@ fn a_shape_nobody_knows_is_kept_and_not_acted_on() {
     ok(&root, &["verify", "later.1saves"]);
     ok(&root, &["extract", "later.1saves", "--part", "0", "-o", "part"]);
     assert_eq!(std::fs::read(root.join("part")).unwrap(), [1, 2, 3]);
+}
+
+/// Validation holds the shapes it knows to how deep they nest. A file can nest any other without end,
+/// so nothing walks into one, not even to say what is bound to a console.
+#[test]
+fn what_a_shape_nobody_knows_holds_is_not_walked_into() {
+    let root = scratch("deep");
+    let later = |part| Bundle::new(Header::new(Shape::from_slug(slug("later-shape"))), vec![part]);
+    let nest = |inner: &Bundle| later(Part::new(0, inner.to_vec().unwrap()).kind(PartKind::Bundle));
+    let mut bundle = later(Part::new(0, [1, 2, 3]).binding(slug("device")));
+    for _ in 0..64 {
+        bundle = nest(&bundle);
+    }
+    write(&root, "deep.1saves", &bundle);
+    let said = ok(&root, &["extract", "deep.1saves", "--part", "0", "-o", "part"]);
+    assert!(!said.contains("bound to"), "{said}");
+    ok(&root, &["inspect", "deep.1saves"]);
 }
 
 #[test]

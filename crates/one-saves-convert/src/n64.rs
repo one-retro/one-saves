@@ -194,7 +194,9 @@ pub fn virtual_console_code(name: &str) -> Option<&str> {
 /// The chip's bytes are in the console's order and come first, and `0xAA` fills the rest. `RAM_` is
 /// SRAM, and `EEP_` is FlashRAM where it is as long as that chip and EEPROM otherwise. Which EEPROM
 /// it is shows only where the game has written past the smaller one, so `save` names the chip where
-/// the caller knows it. The game's serial is the one the name gives, unless `options` has one.
+/// the caller knows it. The game's serial is the one the name gives, unless `options` has one, and so
+/// with the source, which is the title's own emulator:
+/// [`virtual_console_source`](crate::wii::virtual_console_source).
 ///
 /// # Errors
 ///
@@ -228,6 +230,7 @@ pub fn wrap_virtual_console(
     let normal = normalize_past(bytes, save, WordOrder::Console, &filler)?;
     let mut options = options.clone();
     options.game.get_or_insert_with(Game::default).serial.get_or_insert_with(|| serial_of(code));
+    options.source.get_or_insert_with(|| crate::wii::virtual_console_source(SYSTEM));
     Ok(cartridge_save(normal, save, &options))
 }
 

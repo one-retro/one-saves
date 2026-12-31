@@ -1282,15 +1282,19 @@ fn extract(args: Extract) -> Fallible {
 ///
 /// Such a file looks like any other save, and restoring it anywhere else fails or does harm. A
 /// `binding` this build does not know still says that much.
+///
+/// It looks [`MAX_DEPTH`] bundles down, as a listing does, and only inside a shape it knows: what a
+/// part of any other holds is a later version's to say, and need not be a bundle this one reads.
 fn bound_notes(bundle: &Bundle, only: Option<u64>) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     fn collect(
         bundle: &Bundle,
         only: Option<u64>,
+        depth: usize,
         found: &mut Vec<(String, usize)>,
     ) -> Result<(), one_saves::Error> {
         for part in bundle.parts.iter().filter(|part| only.is_none_or(|id| part.id == id)) {
-            if part.kind == PartKind::Bundle {
-                collect(&Bundle::from_slice(&part.payload)?, None, found)?;
+            if part.kind == PartKind::Bundle && bundle.shape().is_known() && depth < MAX_DEPTH {
+                collect(&Bundle::from_slice(&part.payload)?, None, depth + 1, found)?;
             }
             let Some(binding) = &part.binding else { continue };
             let mut to = match binding.as_str() {
@@ -1317,7 +1321,7 @@ fn bound_notes(bundle: &Bundle, only: Option<u64>) -> Result<Vec<String>, Box<dy
         Ok(())
     }
     let mut found = Vec::new();
-    collect(bundle, only, &mut found)?;
+    collect(bundle, only, 0, &mut found)?;
     Ok(found
         .into_iter()
         .map(|(to, count)| {

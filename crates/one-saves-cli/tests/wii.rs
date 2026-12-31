@@ -244,6 +244,14 @@ fn a_games_own_files_on_the_card_come_along_when_asked_for() {
     assert!(error.contains("private/wii folder"), "{error}");
 }
 
+/// A bundle's `source` with no versions: the kind of device, the app, the core and the platform.
+fn source(bundle: &Bundle) -> [String; 4] {
+    let source = bundle.header.source.as_ref().expect("a source");
+    let name = |name: &Option<one_saves::Name>| name.as_ref().map(ToString::to_string).unwrap_or_default();
+    let kind = source.device_kind.as_ref().map(ToString::to_string).unwrap_or_default();
+    [kind, name(&source.app), name(&source.core), name(&source.platform)]
+}
+
 #[test]
 fn the_save_memory_in_a_virtual_console_title_comes_out_as_the_other_systems() {
     let root = scratch("vc");
@@ -258,6 +266,12 @@ fn the_save_memory_in_a_virtual_console_title_comes_out_as_the_other_systems() {
     assert_eq!(n64.header.system.as_ref().unwrap().as_str(), "n64");
     assert_eq!(n64.header.game.as_ref().unwrap().serial.as_deref(), Some("NUS-NZSP"));
     assert_eq!(n64.parts[0].payload, flash[..0x2_0000]);
+    assert_eq!(source(&n64), ["emulator", "virtual-console", "wii-vc-n64", "wii"]);
+    assert_eq!(
+        bundle(&root, "wii.1saves").header.source,
+        None,
+        "nothing said who made the title's own files"
+    );
 
     // The file on its own, as a tool that opens an export leaves it.
     put(&root, "EEP_NZSP", &flash);
@@ -273,6 +287,20 @@ fn the_save_memory_in_a_virtual_console_title_comes_out_as_the_other_systems() {
     let snes = bundle(&root, "snes.1saves");
     assert_eq!(snes.header.system.as_ref().unwrap().as_str(), "snes");
     assert_eq!(snes.parts[0].payload, [5; 8192]);
+    assert_eq!(source(&snes), ["emulator", "virtual-console", "wii-vc-snes", "wii"]);
+
+    // What the flags say has to be the same, and can say more.
+    let same = ["--from", "virtual-console", "--core", "wii-vc-snes", "--platform", "wii"];
+    let more = ["--platform-version", "4.3U", "-o", "same.1saves"];
+    ok(&root, &[&["convert", "sm.bin", "--system", "snes"][..], &same, &more].concat());
+    let same = bundle(&root, "same.1saves");
+    assert_eq!(source(&same), source(&snes));
+    assert_eq!(same.header.source.unwrap().platform_version.as_deref(), Some("4.3U"));
+    // Dolphin ran the title, and the title's emulator wrote the save.
+    for other in [["--from", "dolphin"], ["--core", "wii-vc-n64"], ["--platform", "macos"]] {
+        let error = refused(&root, &[&["convert", "sm.bin", "--system", "snes"][..], &other].concat());
+        assert!(error.contains("emulator in a Virtual Console title"), "{error}");
+    }
 
     assert!(refused(&root, &["convert", "sm.bin", "--system", "n64"]).contains("no n64 save memory"));
     assert!(refused(&root, &["convert", "sm.bin", "--system", "pce"]).contains("not for pce"));

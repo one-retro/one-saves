@@ -28,7 +28,8 @@
 use std::collections::BTreeMap;
 
 use one_saves::extension::{Wii, WiiAccess, WiiPermissions};
-use one_saves::{Bundle, Game, Header, Medium, Part, PartKind, Path, Shape, Slug, Source};
+use one_saves::{Bundle, Game, Header, Medium, Name, Part, PartKind, Path, Shape, Slug, Source};
+use one_saves_registry::{apps, cores, platforms};
 
 use crate::error::{Error, Result};
 
@@ -651,6 +652,25 @@ pub fn virtual_console_file<'a>(files: &'a Files, system: &str) -> Option<&'a Fi
         [name] if system == "snes" => name == "savedata.bin",
         _ => false,
     })
+}
+
+/// The [`Source`] of save memory out of a Virtual Console title: the emulator in the title, which wrote
+/// it, on the Wii the title is for.
+///
+/// Its core is the one the registry lists for `system`, and is left out for a system it lists none for.
+#[must_use]
+pub fn virtual_console_source(system: &str) -> Source {
+    let name = |slug: &str| Name::parse(slug).ok();
+    let core = match system {
+        crate::n64::SYSTEM => name(cores::WII_VC_N64.slug),
+        "snes" => name(cores::WII_VC_SNES.slug),
+        _ => None,
+    };
+    Source::default()
+        .device_kind(Slug::parse("emulator").ok())
+        .app(name(apps::VIRTUAL_CONSOLE.slug))
+        .core(core)
+        .platform(name(platforms::WII.slug))
 }
 
 /// The entries of the header's extension: every file and directory whose permissions were read, and

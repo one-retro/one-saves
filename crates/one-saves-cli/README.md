@@ -134,8 +134,11 @@ the cartridge's save memory out of it instead, for an emulator of that console:
 
 ```console
 $ 1saves convert majora.bin --system n64 -o majora-n64.1saves
-majora.bin -> majora-n64.1saves (N64 flash-1m save out of a Virtual Console title, 1 part(s), 131183 bytes)
+majora.bin -> majora-n64.1saves (N64 flash-1m save out of a Virtual Console title, 1 part(s), 131229 bytes)
 ```
+
+The emulator inside the title wrote that memory, so the bundle's `source` names it, `wii-vc-n64` or
+`wii-vc-snes` in `virtual-console` on a `wii`, whatever ran the title.
 
 An Action Replay DS file, DeSmuME's `.dsv`, a no$gba or DSXS file and a DraStic state are known
 by what they open or end with. A DeSmuME state converts as a state; `--in-game-save` reads the save

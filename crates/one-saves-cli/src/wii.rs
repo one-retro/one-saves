@@ -309,6 +309,30 @@ fn source_of(args: &Convert) -> Result<Option<one_saves::Source>, Box<dyn std::e
     crate::source_of(args, profile.as_ref())
 }
 
+/// The source of save memory out of a Virtual Console title, which is the emulator in the title
+/// whatever ran the title. The flags can say which versions those were, and name nothing else.
+fn virtual_console_source_of(
+    args: &Convert,
+    system: &str,
+) -> Result<one_saves::Source, Box<dyn std::error::Error>> {
+    let title = wii::virtual_console_source(system);
+    let Some(given) = source_of(args)? else { return Ok(title) };
+    let agrees =
+        |given: &Option<one_saves::Name>, own: &Option<one_saves::Name>| given.is_none() || given == own;
+    if !agrees(&given.app, &title.app)
+        || !agrees(&given.core, &title.core)
+        || !agrees(&given.platform, &title.platform)
+        || given.device_kind != title.device_kind && given.device_kind.is_some()
+    {
+        return Err(
+            "the emulator in a Virtual Console title is what wrote the save memory in it, so --from, \
+                    --core and --platform have nothing else to say about where that came from"
+                .into(),
+        );
+    }
+    Ok(given.device_kind(title.device_kind).app(title.app).core(title.core).platform(title.platform))
+}
+
 /// A title's files and directories, as the console names them, with the permissions Dolphin keeps
 /// for them where the folder is in its NAND.
 fn read_title(data: &Path, title_id: Option<u64>) -> Result<Files, Box<dyn std::error::Error>> {
@@ -416,7 +440,7 @@ fn convert_virtual_console(args: &Convert, save: &WiiSave, system: &str) -> Fall
     }
     let options = RawOptions {
         system: Some(system.to_owned()),
-        source: source_of(args)?,
+        source: Some(virtual_console_source_of(args, system)?),
         game: game_of(args)?,
         description: args.description.clone(),
         ..RawOptions::default()
@@ -439,7 +463,7 @@ fn convert_n64(args: &Convert, name: &str, bytes: &[u8]) -> Fallible {
     }
     let chip = args.n64_save.as_deref().map(crate::n64::parse_chip).transpose()?;
     let options = N64Options {
-        source: source_of(args)?,
+        source: Some(virtual_console_source_of(args, n64::SYSTEM)?),
         game: game_of(args)?,
         description: args.description.clone(),
         bundled_at: None,

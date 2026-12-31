@@ -254,6 +254,15 @@
     ]
   },
   {
+    "slug": "virtual-console",
+    "name": "Virtual Console",
+    "cores": [
+      "3ds-vc-snes",
+      "wii-vc-n64",
+      "wii-vc-snes"
+    ]
+  },
+  {
     "slug": "visualboyadvance-m",
     "name": "VisualBoyAdvance-M",
     "cores": [

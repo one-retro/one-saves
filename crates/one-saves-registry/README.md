@@ -1,7 +1,7 @@
 # one-saves-registry
 
-The registries the [Universal Saves Format][spec] draws its vocabularies from: 226 systems, 209
-emulator cores, 31 apps, 13 platforms, save roles, card formats, device kinds, bindings and vendor
+The registries the [Universal Saves Format][spec] draws its vocabularies from: 226 systems, 212
+emulator cores, 32 apps, 15 platforms, save roles, card formats, device kinds, bindings and vendor
 names.
 
 ```rust

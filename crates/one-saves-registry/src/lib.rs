@@ -865,9 +865,9 @@ mod tests {
     #[test]
     fn the_registries_are_the_size_the_documents_are() {
         assert_eq!(SYSTEMS.len(), 226);
-        assert_eq!(CORES.len(), 209);
-        assert_eq!(APPS.len(), 31);
-        assert_eq!(PLATFORMS.len(), 13);
+        assert_eq!(CORES.len(), 212);
+        assert_eq!(APPS.len(), 32);
+        assert_eq!(PLATFORMS.len(), 15);
         assert_eq!(CARD_FORMATS.len(), 7);
         assert_eq!(DEVICE_KINDS.len(), 5);
         assert_eq!(BINDINGS.len(), 4);

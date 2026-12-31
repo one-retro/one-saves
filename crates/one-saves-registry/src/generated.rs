@@ -910,6 +910,17 @@ pub mod cores {
         huc3: None,
         layouts: &[],
     };
+    /// 3DS VC SNES — snes.
+    pub const _3DS_VC_SNES: Core = Core {
+        slug: "3ds-vc-snes",
+        name: "3DS VC SNES",
+        kind: CoreKind::Standalone,
+        systems: &["snes"],
+        aliases: &[],
+        clock: None,
+        huc3: None,
+        layouts: &[],
+    };
     /// 4DO — 3do.
     pub const _4DO: Core = Core {
         slug: "4do",
@@ -3320,6 +3331,28 @@ pub mod cores {
         huc3: None,
         layouts: &[],
     };
+    /// Wii VC N64 — n64.
+    pub const WII_VC_N64: Core = Core {
+        slug: "wii-vc-n64",
+        name: "Wii VC N64",
+        kind: CoreKind::Standalone,
+        systems: &["n64"],
+        aliases: &[],
+        clock: None,
+        huc3: None,
+        layouts: &[],
+    };
+    /// Wii VC SNES — snes.
+    pub const WII_VC_SNES: Core = Core {
+        slug: "wii-vc-snes",
+        name: "Wii VC SNES",
+        kind: CoreKind::Standalone,
+        systems: &["snes"],
+        aliases: &[],
+        clock: None,
+        huc3: None,
+        layouts: &[],
+    };
     /// WonderSwan_MiSTer — wonderswan, wonderswan-color, pocket-challenge-v2.
     pub const WONDERSWAN_MISTER: Core = Core {
         slug: "wonderswan-mister",
@@ -3371,8 +3404,9 @@ pub mod cores {
     clippy::used_underscore_items,
     reason = "a slug that starts with a digit takes a const that starts with an underscore"
 )]
-pub(crate) static CORES: [Core; 209] = [
+pub(crate) static CORES: [Core; 212] = [
     cores::_3DO_MISTER,
+    cores::_3DS_VC_SNES,
     cores::_4DO,
     cores::A5200,
     cores::AGG23_NES,
@@ -3577,6 +3611,8 @@ pub(crate) static CORES: [Core; 209] = [
     cores::VICE_XSCPU64,
     cores::VIRTUAL_JAGUAR,
     cores::VITA3K,
+    cores::WII_VC_N64,
+    cores::WII_VC_SNES,
     cores::WONDERSWAN_MISTER,
     cores::YABASANSHIRO,
     cores::YABAUSE,
@@ -3762,6 +3798,12 @@ pub mod apps {
     /// Snes9x.
     pub const SNES9X: App =
         App { slug: "snes9x", name: "Snes9x", cores: AppCores { kind: None, builds: &["snes9x"] } };
+    /// Virtual Console.
+    pub const VIRTUAL_CONSOLE: App = App {
+        slug: "virtual-console",
+        name: "Virtual Console",
+        cores: AppCores { kind: None, builds: &["3ds-vc-snes", "wii-vc-n64", "wii-vc-snes"] },
+    };
     /// VisualBoyAdvance-M.
     pub const VISUALBOYADVANCE_M: App = App {
         slug: "visualboyadvance-m",
@@ -3774,7 +3816,7 @@ pub mod apps {
 }
 
 /// Every known app, sorted by slug.
-pub(crate) static APPS: [App; 31] = [
+pub(crate) static APPS: [App; 32] = [
     apps::ANALOGUE_POCKET,
     apps::ARES,
     apps::AZAHAR,
@@ -3804,6 +3846,7 @@ pub(crate) static APPS: [App; 31] = [
     apps::SAMEBOY,
     apps::SIMPLE64,
     apps::SNES9X,
+    apps::VIRTUAL_CONSOLE,
     apps::VISUALBOYADVANCE_M,
     apps::VITA3K,
 ];
@@ -3843,6 +3886,8 @@ pub(crate) static APP_CLOCKS: [crate::AppClock; 4] = [
 pub mod platforms {
     use crate::Platform;
 
+    /// Nintendo 3DS.
+    pub const _3DS: Platform = Platform { slug: "3ds", name: "Nintendo 3DS" };
     /// Android.
     pub const ANDROID: Platform = Platform { slug: "android", name: "Android" };
     /// ArkOS.
@@ -3867,12 +3912,19 @@ pub mod platforms {
     pub const ROCKNIX: Platform = Platform { slug: "rocknix", name: "ROCKNIX" };
     /// spruceOS.
     pub const SPRUCE: Platform = Platform { slug: "spruce", name: "spruceOS" };
+    /// Wii.
+    pub const WII: Platform = Platform { slug: "wii", name: "Wii" };
     /// Windows.
     pub const WINDOWS: Platform = Platform { slug: "windows", name: "Windows" };
 }
 
 /// Every known platform, sorted by slug.
-pub(crate) static PLATFORMS: [Platform; 13] = [
+#[allow(
+    clippy::used_underscore_items,
+    reason = "a slug that starts with a digit takes a const that starts with an underscore"
+)]
+pub(crate) static PLATFORMS: [Platform; 15] = [
+    platforms::_3DS,
     platforms::ANDROID,
     platforms::ARKOS,
     platforms::BATOCERA,
@@ -3885,6 +3937,7 @@ pub(crate) static PLATFORMS: [Platform; 13] = [
     platforms::ONION,
     platforms::ROCKNIX,
     platforms::SPRUCE,
+    platforms::WII,
     platforms::WINDOWS,
 ];
 
@@ -3995,7 +4048,10 @@ pub(crate) static DEVICE_KINDS: [DeviceKind; 5] = [
         name: "console",
         meaning: "Real console hardware writing its own save: a PS2 to its memory card, an N64 to a Transfer Pak cartridge.",
     },
-    DeviceKind { name: "emulator", meaning: "A software emulator or emulator front-end." },
+    DeviceKind {
+        name: "emulator",
+        meaning: "A software emulator or emulator front-end, including one that runs on a console, as a Virtual Console title's does.",
+    },
     DeviceKind {
         name: "cartridge-reader",
         meaning: "Hardware that reads a physical cartridge or memory card (Epilogue GB Operator, GBxCart RW, Sanni reader).",
