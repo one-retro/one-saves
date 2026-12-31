@@ -22,6 +22,9 @@
 //! `redump`, which streams the first data track's raw sectors through SHA-1 and
 //! MD5, the per-track hash Redump publishes.
 //!
+//! Two more features read a disc out of what compresses it: `chd` adds `chd`, for a CHD, and
+//! `dolphin` adds `dolphin`, for the images Dolphin keeps a GameCube or Wii disc in.
+//!
 //! # I/O is the caller's
 //!
 //! This crate reads nothing. [`identify_prefix`] is handed whatever bytes a
@@ -55,6 +58,8 @@ pub mod chd;
 pub mod cue;
 #[cfg(feature = "disc-data")]
 pub mod disc_data;
+#[cfg(feature = "dolphin")]
+pub mod dolphin;
 pub mod headers;
 pub mod iso9660;
 #[cfg(feature = "redump")]
@@ -239,8 +244,12 @@ const STEP: usize = 64 * 1024;
 /// A Triforce arcade game is found the same way. Its image opens as a GameCube disc does, so for
 /// each of those this reads the disc's file table, and where that names a `boot.id`, the file. The
 /// answer is then `mame`, with the ID Dolphin names the game's saves by, which is not the one in the
-/// disc header. A WIA or an RVZ keeps both compressed, so a Triforce game in one is still answered
-/// as a GameCube disc.
+/// disc header.
+///
+/// With the `dolphin` feature, a disc in an RVZ, a WIA, a GCZ or a CISO is read out of it. Without,
+/// the last two are not known, and the first two are answered from the start of the disc's header,
+/// which they keep as it is: enough for a GameCube or a Wii disc, while a Triforce game's is taken
+/// for a GameCube's.
 ///
 /// Reads are relative to wherever the reader already is, so a caller that has
 /// positioned on a data track partway into a single-file image stays correct.
@@ -249,6 +258,11 @@ pub fn identify_seekable<R: Read + Seek>(mut reader: R) -> io::Result<Option<Dis
     let mut head = vec![0u8; sector::MAX_PREFIX];
     let read = read_upto(&mut reader, &mut head)?;
     head.truncate(read);
+
+    #[cfg(feature = "dolphin")]
+    if let Some(id) = dolphin::identify(&mut reader, base, &head)? {
+        return Ok(Some(id));
+    }
 
     // The ordinary path first: most discs answer from the front alone.
     //

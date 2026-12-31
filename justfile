@@ -107,6 +107,10 @@ test-features:
     cargo test -p disc-id --features redump
     cargo test -p disc-id --features disc-data
     cargo test -p disc-id --features chd,disc-data
+    # The images Dolphin keeps a disc in, with their own decompressors rather than those `chd` brings;
+    # and with both hashes, which have to come out the same whatever the disc is kept in.
+    cargo test -p disc-id --features dolphin
+    cargo test -p disc-id --features dolphin,disc-data,redump
     # `medium` on its own, without `chd` or the hashes: the disc header types turning into a
     # medium, each checked against its kind's CDDL in rom-id's vendored copy. `just test` sees it
     # only beside the rest.

@@ -19,8 +19,28 @@ names what a save's bundle carries; the serial is what a memory card entry is ke
 
 A Triforce arcade game's image opens as a GameCube disc does. `identify_seekable` finds the `boot.id`
 further in that tells it apart, and answers `mame` with the ID Dolphin names the game's saves by. The
-entry points that read only the front of an image answer `gc` for it, and so does every one of them
-for a WIA or an RVZ, which keeps that file compressed.
+entry points that read only the front of an image answer `gc` for it.
+
+## Compressed images
+
+With the `dolphin` feature, `identify_seekable` reads a disc out of the images Dolphin keeps one in:
+RVZ, WIA, GCZ and CISO. It decompresses the few blocks it needs. Without the feature, a GCZ and a CISO
+are not recognised, and an RVZ and a WIA are answered from the start of the disc's header, which they
+keep as it is: right for a GameCube or a Wii disc, and `gc` for a Triforce game.
+
+`dolphin::Image` is that reader. It reads and seeks as the plain image would, so the hashes below come
+out the same for an RVZ as for the `.iso` it was made from. A Wii disc in an RVZ or a WIA is identified
+and no more, since those keep its partitions decrypted.
+
+```rust,ignore
+let file = File::open("games/Game.rvz")?;
+// `None` for a file in none of the four formats.
+if let Some(disc) = disc_id::dolphin::Image::open(file)? {
+    let found = disc_id::disc_data::image(disc)?;
+}
+```
+
+`chd::identify` reads a CHD, with the `chd` feature.
 
 ## I/O is the caller's
 
@@ -109,6 +129,7 @@ if let Some(found) = disc_id::redump::track(&track, File::open(path)?)? {
 | Feature | What it adds |
 | ------- | ------------ |
 | `chd` | Reading CHD images, through the `chd` crate and its four decompressors. |
+| `dolphin` | Reading RVZ, WIA, GCZ and CISO images, through the `ruzstd`, `lzma-rust2`, `bzip2` and `flate2` crates, none of which needs a C compiler. |
 | `disc-data` | The `disc-data` fingerprint of a disc, through the `sha1` and `sha2` crates. With `chd`, of a CHD too. |
 | `redump` | The Redump hash of a disc's first data track, through the `sha1` and `md-5` crates. With `chd`, of a CHD too. |
 | `medium` | Each header in `headers` turned into the `one_saves::Medium` of its kind, through `one-saves`, with its Shift JIS text decoded through `encoding_rs`. |

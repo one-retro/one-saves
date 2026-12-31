@@ -59,7 +59,7 @@ dependency order. A crate cannot be packaged until everything it depends on is a
    ps2-memcard          (nothing)
    saturn-backup        (flate2)
 4. rom-id               (1, 2, n64dd-disk, encoding_rs)
-5. disc-id              (1, 2, 4, chd, encoding_rs)
+5. disc-id              (1, 2, 4, chd, encoding_rs, bzip2, flate2, lzma-rust2, ruzstd)
    one-saves-convert    (1, 2, 3, 4)
 6. one-saves-cli        (1, 2, 5)
 ```

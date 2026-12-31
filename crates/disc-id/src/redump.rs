@@ -252,7 +252,8 @@ const HEAD: usize = 32 * USER_DATA;
 ///
 /// Anything else is `None`: a cooked image of a CD, which no longer holds the
 /// bytes Redump hashed; a compressed Dolphin container, which holds the disc
-/// but not as its bytes; and anything that is not a disc at all.
+/// but not as its bytes, and which `dolphin::Image` reads them out of with the
+/// `dolphin` feature; and anything that is not a disc at all.
 ///
 /// Reads `file` to its end for an image that answers, and for a raw one that
 /// turns out to hold audio. A cooked CD is refused from its first 64 KiB.

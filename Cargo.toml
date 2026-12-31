@@ -60,6 +60,12 @@ rom-id = { version = "0.14.0", path = "crates/rom-id", default-features = false 
 dcbor = "0.25"
 # CHD disc images, for disc-id's `chd` feature only.
 chd = "0.3"
+# The decompressors of the images Dolphin keeps a disc in, for disc-id's `dolphin` feature only, with
+# `flate2` below. All pure Rust: `ruzstd` is the one `chd` brings, `bzip2` runs on `libbz2-rs-sys`,
+# and `lzma-rust2` without its `optimization` forbids unsafe code.
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
+bzip2 = "0.6"
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std"] }
 sha1 = "0.11"
 sha2 = "0.11"
 md-5 = "0.11"

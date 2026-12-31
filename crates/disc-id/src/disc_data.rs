@@ -338,7 +338,8 @@ where
 /// `Ok(None)` for an image of nothing but zeros; for a raw image with music in
 /// it, since without a sheet nothing says where its data would end; and for a
 /// Dolphin WIA or RVZ container, which holds a disc compressed rather than its
-/// bytes. A partial sector at the end is not hashed.
+/// bytes: `dolphin::Image` reads them out of one, with the `dolphin` feature,
+/// and is what to give this for it. A partial sector at the end is not hashed.
 pub fn image<R: io::Read>(mut file: R) -> io::Result<Option<DiscData>> {
     let mut head = vec![0u8; HEAD];
     let read = crate::read_upto(&mut file, &mut head)?;

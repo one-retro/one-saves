@@ -27,6 +27,12 @@ encoding_rs = { workspace = true, optional = true }
 # Reading CHD, behind a feature: it brings four decompressors (zlib, LZMA, zstd and FLAC for audio
 # tracks), and the crate depends on nothing outside this workspace without it.
 chd = { workspace = true, optional = true }
+# Reading RVZ, WIA and GCZ, behind a feature: a decompressor for each method they use, every one of
+# them pure Rust, so a build for a console's Linux or for Android needs no C compiler for them.
+bzip2 = { workspace = true, optional = true }
+flate2 = { workspace = true, optional = true }
+lzma-rust2 = { workspace = true, optional = true }
+ruzstd = { workspace = true, optional = true }
 # Hashing a disc, behind features for the same reason: they are the things here that read a disc
 # whole, and a caller identifying discs should not compile digests it never takes.
 md-5 = { workspace = true, optional = true }
@@ -35,6 +41,8 @@ sha2 = { workspace = true, optional = true }
 
 [features]
 chd = ["dep:chd"]
+# The images Dolphin keeps a disc in: RVZ, WIA, GCZ and CISO.
+dolphin = ["dep:bzip2", "dep:flate2", "dep:lzma-rust2", "dep:ruzstd"]
 redump = ["dep:md-5", "dep:sha1"]
 disc-data = ["dep:sha1", "dep:sha2"]
 # What a disc's header says, as the `medium` a Universal Saves bundle's `game` map carries:
