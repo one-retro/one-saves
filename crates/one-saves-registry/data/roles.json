@@ -26,7 +26,16 @@
         "neogeo-cd",
         "ps3",
         "psp",
-        "psvita"
+        "psvita",
+        "mame"
+      ]
+    },
+    {
+      "role": "magnetic-card",
+      "description": "The magnetic card reader. A player keeps the card and takes it from cabinet to cabinet.",
+      "common": false,
+      "systems": [
+        "mame"
       ]
     },
     {
@@ -79,6 +88,14 @@
       "common": true,
       "systems": [
         "fds"
+      ]
+    },
+    {
+      "prefix": "ic-card-",
+      "description": "IC card readers on an arcade cabinet, one per player.",
+      "common": true,
+      "systems": [
+        "mame"
       ]
     },
     {

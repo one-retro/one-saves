@@ -129,7 +129,7 @@ static PROFILES: &[Profile] = &[
     core("duckstation", "DuckStation", &["psx"]),
     core("pcsx2", "PCSX2", &["ps2"]),
     // The app is Dolphin, and the engine goes by the name its libretro build reports.
-    Profile { key: "dolphin", ..core("dolphin-emu", "Dolphin", &["gc", "wii"]) },
+    Profile { key: "dolphin", ..core("dolphin-emu", "Dolphin", &["gc", "wii", "mame"]) },
     core("mupen64plus", "Mupen64Plus", &["n64"]),
     core("flycast", "Flycast", &["dreamcast"]),
     // Producers that run no core, so neither registry has anything to say about them.

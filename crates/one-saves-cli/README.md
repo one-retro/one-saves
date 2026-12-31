@@ -140,6 +140,19 @@ majora.bin -> majora-n64.1saves (N64 flash-1m save out of a Virtual Console titl
 The emulator inside the title wrote that memory, so the bundle's `source` names it, `wii-vc-n64` or
 `wii-vc-snes` in `virtual-console` on a `wii`, whatever ran the title.
 
+Dolphin keeps what a Triforce arcade game saves in its `Triforce` folder, in files named for the game.
+Name the game's `tribackup` for its cabinet, and the cards beside it come along as one device; or name a
+`tricard` for one player's card, which is a save of its own. The folder will do where one game has
+saved in it. `extract` writes the files back, into a new folder or with `--force` into Dolphin's:
+
+```console
+$ 1saves convert Triforce/tribackup_GGGE6E.bin --from dolphin -o fzero-ax.1saves
+Triforce/tribackup_GGGE6E.bin -> fzero-ax.1saves (Triforce save, GGGE6E, 2 component(s), 3152076 bytes)
+$ 1saves extract fzero-ax.1saves -o Triforce --force
+fzero-ax.1saves -> Triforce (Triforce save, GGGE6E, 3 file(s))
+$ 1saves convert Triforce/tricard_GLLP6E_slot1.bin --role ic-card-2   # for the other player's reader
+```
+
 An Action Replay DS file, DeSmuME's `.dsv`, a no$gba or DSXS file and a DraStic state are known
 by what they open or end with. A DeSmuME state converts as a state; `--in-game-save` reads the save
 inside it instead.

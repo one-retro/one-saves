@@ -897,6 +897,7 @@ mod tests {
         for (alias, slug) in [
             ("megadrive", "genesis"),
             ("md", "genesis"),
+            ("triforce", "mame"),
             ("ps1", "psx"),
             ("gameboy", "gb"),
             ("ngc", "gc"),

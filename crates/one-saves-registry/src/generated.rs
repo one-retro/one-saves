@@ -298,7 +298,7 @@ pub mod systems {
     pub const LOWRES_NX: System = System { slug: "lowres-nx", name: "LowRes NX", aliases: &["lowresnx"] };
     /// Lutro.
     pub const LUTRO: System = System { slug: "lutro", name: "Lutro", aliases: &[] };
-    /// Arcade — also seen as arcade, fbneo, fba, cps1, cps2, cps3, naomi, naomi2, atomiswave, model2, model3, daphne.
+    /// Arcade — also seen as arcade, fbneo, fba, cps1, cps2, cps3, naomi, naomi2, atomiswave, triforce, model2, model3, daphne.
     pub const MAME: System = System {
         slug: "mame",
         name: "Arcade",
@@ -312,6 +312,7 @@ pub mod systems {
             "naomi",
             "naomi2",
             "atomiswave",
+            "triforce",
             "model2",
             "model3",
             "daphne",
@@ -1547,12 +1548,12 @@ pub mod cores {
         huc3: None,
         layouts: &[SystemLayout { system: "nds", layout: SaveLayout::Desmume }],
     };
-    /// dolphin-emu — gc, wii.
+    /// dolphin-emu — gc, wii, mame.
     pub const DOLPHIN_EMU: Core = Core {
         slug: "dolphin-emu",
         name: "dolphin-emu",
         kind: CoreKind::Libretro,
-        systems: &["gc", "wii"],
+        systems: &["gc", "wii", "mame"],
         aliases: &[],
         clock: None,
         huc3: None,
@@ -3942,7 +3943,7 @@ pub(crate) static PLATFORMS: [Platform; 15] = [
 ];
 
 /// Registered save roles that are compared whole, sorted by name.
-pub(crate) static ROLES: [Role; 7] = [
+pub(crate) static ROLES: [Role; 8] = [
     Role {
         name: "64dd",
         description: "The disk in a 64DD drive. Its save is an n64dd one.",
@@ -3959,7 +3960,13 @@ pub(crate) static ROLES: [Role; 7] = [
         name: "internal",
         description: "Save storage built into the console itself, as distinct from anything removable.",
         common: true,
-        systems: &["sega-cd", "saturn", "pcenginecd", "neogeo", "neogeo-cd", "ps3", "psp", "psvita"],
+        systems: &["sega-cd", "saturn", "pcenginecd", "neogeo", "neogeo-cd", "ps3", "psp", "psvita", "mame"],
+    },
+    Role {
+        name: "magnetic-card",
+        description: "The magnetic card reader. A player keeps the card and takes it from cabinet to cabinet.",
+        common: false,
+        systems: &["mame"],
     },
     Role {
         name: "neogeo-card",
@@ -3983,7 +3990,7 @@ pub(crate) static ROLES: [Role; 7] = [
 ];
 
 /// Numbered-socket prefixes, sorted by prefix.
-pub(crate) static ROLE_PREFIXES: [RolePrefix; 4] = [
+pub(crate) static ROLE_PREFIXES: [RolePrefix; 5] = [
     RolePrefix {
         prefix: "controller-pak-",
         description: "N64 Controller Pak slots, one per controller port.",
@@ -3993,6 +4000,11 @@ pub(crate) static ROLE_PREFIXES: [RolePrefix; 4] = [
         prefix: "disk-",
         description: "Sides of a disk that are written separately, in the game's own order.",
         systems: &["fds"],
+    },
+    RolePrefix {
+        prefix: "ic-card-",
+        description: "IC card readers on an arcade cabinet, one per player.",
+        systems: &["mame"],
     },
     RolePrefix {
         prefix: "memcard-",

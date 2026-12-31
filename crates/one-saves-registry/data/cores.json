@@ -665,7 +665,8 @@
     "kind": "libretro",
     "systems": [
       "gc",
-      "wii"
+      "wii",
+      "mame"
     ],
     "aliases": [],
     "family": "GameCube and Wii"

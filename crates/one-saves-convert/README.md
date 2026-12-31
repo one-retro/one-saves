@@ -12,6 +12,7 @@ real hardware.
 | DS card saves: the chip, DeSmuME's `.dsv`, SkyEmu's, Action Replay DS, no$gba and DSXS files, a DraStic state's | `.sav` `.srm` `.dsv` `.duc` `.dss` | — | always; DSXS and DraStic, `nds-zlib` |
 | 3DS saves: a save manager's or an emulator's files, a card's save memory, a console's SD files, in `three_ds` | a folder; `.sav` for a card | — | always |
 | Wii saves: a title's files, and a console's `data.bin` export, in `wii` | a folder; `.bin` for an export | — | always; the files in an export, `wii-export` |
+| Triforce saves: an arcade cabinet's memory and its players' cards, as Dolphin keeps them, in `triforce` | `tribackup_*.bin` `tridimm_*.bin` `tricard_*.bin` | — | always |
 | 64DD disk saves | `.ram`, or a whole disk: `.ndd` `.ndr` `.disk` `.disk_save` | [`n64dd-disk`](https://docs.rs/n64dd-disk) | always |
 | PS1 memory cards | `.mcr` `.mcd` `.gme` `.vgs` `.vmp` | [`ps1-memcard`](https://docs.rs/ps1-memcard) | `ps1` |
 | N64 Controller Paks, of one bank or many | `.mpk` `.pak` | [`n64-cpak`](https://docs.rs/n64-cpak) | `n64` |
@@ -67,6 +68,12 @@ key signs. `dolphin_permissions` reads the permissions Dolphin keeps beside its 
 title's save holds another system's save memory: `virtual_console_file` finds it for the N64 and the
 Super NES, and `n64::wrap_virtual_console` reads the N64's. The emulator in the title is what wrote that
 memory, and `virtual_console_source` is the `source` that says so.
+
+A Triforce is an arcade board built on the GameCube, and `triforce` reads and writes the files Dolphin
+keeps for its games. The cabinet's memory is a save, and so is each player's card, since a player takes
+one from cabinet to cabinet; the cabinet with the cards in it is a device of them. `parse_name` says
+which game a file is for and what it holds. A file shorter than its memory is carried as it is, and an
+empty one, or the blank IC card Dolphin gives a player who has none, is left out.
 
 Also here: ROM header parsing for Game Boy, GBC, GBA, N64, DS, SNES, NES and Mega Drive; DAT catalog
 resolution in both the Logiqx XML and ClrMamePro shapes; and emulator profiles, so `--from mgba`

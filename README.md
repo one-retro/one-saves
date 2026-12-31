@@ -133,6 +133,7 @@ Each crate's README has the detail.
 | DS card saves: the chip, DeSmuME's, SkyEmu's, Action Replay DS, no$gba and DSXS files, and a DraStic state's | `.sav` `.srm` `.dsv` `.duc` `.dss` | yes, for the six libretro cores; the others read |
 | 3DS saves: JKSM's, Checkpoint's, Citra's and Azahar's folders, a card's save memory, a console's SD files | a folder; `.sav` with `--system 3ds` | yes, as the folders they came in |
 | Wii saves: a title's files, as Dolphin and SaveGame Manager GX keep them, and a console's SD card export | a folder; `data.bin`, by any name | the files yes; an export is opened, or carried whole, and never made |
+| Triforce saves: an arcade cabinet's memory and its players' cards, as Dolphin keeps them | `tribackup_*.bin` `tridimm_*.bin` `tricard_*.bin`, or the folder of them | yes |
 | PS1 memory cards | `.mcr` `.mcd` `.gme` `.vgs` `.vmp` | yes |
 | N64 Controller Paks | `.mpk` `.pak` | yes |
 | GameCube memory cards, and single saves off one | `.raw` `.gcp`; `.gci`, or Dolphin's folder of them | yes |

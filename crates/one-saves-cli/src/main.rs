@@ -15,6 +15,7 @@ mod n64;
 mod nds;
 mod state;
 mod three_ds;
+mod triforce;
 mod wii;
 
 /// Move retro saves and memory cards in and out of the Universal Saves Format.
@@ -39,6 +40,9 @@ enum Command {
     /// The input may be a folder too: a GameCube card as Dolphin keeps one, a `.gci` for each save,
     /// or the files of a Wii's or a 3DS's save. A Wii's `data.bin`, the export its menu writes to an SD
     /// card, is opened for the files in it.
+    ///
+    /// For a Triforce arcade game, name its `tribackup` in Dolphin's `Triforce` folder, and the cards
+    /// beside it come along as one device; or a `tricard`, for one player's card.
     Convert(Box<Convert>),
     /// Write a bundle back out in the format it came from: a save, a card, an emulator's state
     /// file, or a screenshot's image.
@@ -381,10 +385,11 @@ type Fallible = Result<(), Box<dyn std::error::Error>>;
 
 fn run(cli: Cli) -> Fallible {
     match cli.command {
-        // A folder is a GameCube card Dolphin keeps as one, or a Wii's or a 3DS's save. A `.gci` is a
-        // save out of the first, a `data.bin` a Wii's export, and `--system` names a 3DS card's
-        // memory. Each goes its own way.
-        Command::Convert(args) => wii::convert(&args)
+        // A folder is a GameCube card Dolphin keeps as one, or a Triforce's, a Wii's or a 3DS's save.
+        // A `.gci` is a save out of the first, a `data.bin` a Wii's export, a Triforce's file is known
+        // by its name, and `--system` names a 3DS card's memory. Each goes its own way.
+        Command::Convert(args) => triforce::convert(&args)
+            .or_else(|| wii::convert(&args))
             .or_else(|| gci::convert(&args))
             .or_else(|| three_ds::convert(&args))
             .unwrap_or_else(|| convert(*args)),
@@ -1354,6 +1359,11 @@ fn extract_from(args: Extract, bundle: &Bundle) -> Fallible {
     // A Wii save is a folder of files, or the export a console made of them.
     if one_saves_convert::wii::is_wii(bundle) {
         return wii::extract(&args, bundle);
+    }
+
+    // A Triforce save is the files Dolphin keeps for the game.
+    if one_saves_convert::triforce::is_triforce(bundle) {
+        return triforce::extract(&args, bundle);
     }
 
     // A GameCube card writes back as a card unless the folder Dolphin keeps one as is asked for.
