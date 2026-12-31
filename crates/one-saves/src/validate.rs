@@ -1345,10 +1345,14 @@ fn dirent_len(format: &str) -> Option<usize> {
     }
 }
 
-/// How long a card's `system_area` is, on the one format that fixes it: a Neo Geo card's is its
-/// whole header block, region and all.
+/// How long a card's `system_area` is, on the formats that fix it: a Neo Geo card's is its whole
+/// header block, region and all, and a Controller Pak's is its label.
 fn system_area_len(format: &str) -> Option<usize> {
-    (format == "neogeo-mc").then_some(64)
+    match format {
+        "neogeo-mc" => Some(64),
+        "n64-cpak" => Some(32),
+        _ => None,
+    }
 }
 
 /// A part's entry is as long as its card's format makes one.
@@ -2136,6 +2140,22 @@ mod tests {
         file(vec![0; 512]).validate().expect("a file's entry is 512 bytes too");
         let error = file(vec![0; 128]).validate().unwrap_err();
         assert_eq!(error.path(), "parts[0].payload.parts[0].dirent");
+    }
+
+    #[test]
+    fn a_controller_pak_keeps_its_whole_label() {
+        let pak = |area: usize| {
+            let mut card = card_of("n64-cpak", "ZELDA", &[0; 32]);
+            card.header.card = card.header.card.map(|card| card.system_area(vec![0; area]));
+            card
+        };
+        pak(32).validate().expect("a label is 32 bytes");
+        for found in [31, 33, 256] {
+            assert_eq!(
+                pak(found).validate().unwrap_err().kind(),
+                &ErrorKind::SystemAreaWrongLength { format: "n64-cpak".into(), expected: 32, found }
+            );
+        }
     }
 
     #[test]

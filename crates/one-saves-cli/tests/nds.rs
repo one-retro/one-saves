@@ -143,7 +143,7 @@ fn a_ds_save_refuses_what_a_card_has_not() {
 
     let said = refused(&here, &["convert", "save.sav", "--nds-game", "ZZZZ"]);
     assert!(said.contains("no DS game is known by the code \"ZZZZ\""), "{said}");
-    let said = refused(&here, &[&game[..], &["--role", "card"]].concat());
+    let said = refused(&here, &[&game[..], &["--role", "cartridge"]].concat());
     assert!(said.contains("--role has nothing to name"), "{said}");
     std::fs::write(here.join("clock.rtc"), [0; 16]).unwrap();
     let said = refused(&here, &[&game[..], &["--rtc-file", "clock.rtc"]].concat());

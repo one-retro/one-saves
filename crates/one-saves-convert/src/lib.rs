@@ -115,3 +115,19 @@ pub use detect::{Format, detect};
 pub use error::{Error, Result};
 pub use profile::{Profile, profile};
 pub use raw::RawOptions;
+
+/// Refuses to act on a bundle of a shape this version does not define.
+///
+/// What such a bundle's parts mean is a later version's to say. A decoder keeps it, and nothing
+/// here walks its parts, restores a save out of it or rebuilds a card from it on a guess.
+/// [`raw::unwrap_part`] still hands over a part named by its `id`, which takes no guess.
+pub(crate) fn refuse_an_unknown_shape(bundle: &one_saves::Bundle) -> Result<()> {
+    match bundle.shape() {
+        one_saves::Shape::Unknown(shape) => Err(Error::NotConvertible(format!(
+            "its shape is `{shape}`, which version {} of the specification does not define, so nothing here \
+             knows what it holds",
+            one_saves::SPEC_VERSION
+        ))),
+        _ => Ok(()),
+    }
+}

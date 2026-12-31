@@ -121,7 +121,7 @@ impl Slug {
     /// that recognises `memcard-` matches `memcard-8` without that exact role being registered.
     /// This is the only place these specifications read structure out of a slug.
     ///
-    /// The number carries no leading zero, so `memcard-01` is an ordinary slug that happens to
+    /// The number runs from 1 up and carries no leading zero, so `memcard-01` is an ordinary slug that happens to
     /// end in digits rather than the first socket spelled oddly. Returning `None` for it is what
     /// keeps one socket from having two names.
     ///
@@ -141,7 +141,7 @@ impl Slug {
         if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
-        if digits.len() > 1 && digits.starts_with('0') {
+        if digits.starts_with('0') {
             return None;
         }
         Some((prefix, digits.parse().ok()?))
@@ -535,6 +535,8 @@ mod tests {
             ("disk-2", Some(("disk-", 2))),
             // No leading zero, so this is an ordinary slug rather than socket 1 spelled twice.
             ("memcard-01", None),
+            // Sockets are numbered from 1.
+            ("memcard-0", None),
             ("cartridge", None),
             ("atari-2600", Some(("atari-", 2600))),
         ];

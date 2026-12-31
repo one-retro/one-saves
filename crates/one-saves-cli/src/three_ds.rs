@@ -334,11 +334,6 @@ pub(crate) fn extract(args: &Extract, bundle: &Bundle, form: Form) -> Fallible {
                 write_file(&output, file.path.segments(), &file.data, args.force)?;
                 written += 1;
             }
-            if !dump.sd.is_empty() {
-                println!(
-                    "note: the SD files are encrypted for the console that wrote them, and open on no other"
-                );
-            }
         }
     }
     println!("{} -> {} (3DS save, {written} file(s))", args.input.display(), output.display());

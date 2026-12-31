@@ -252,23 +252,18 @@ pub fn cartridge(bundle: &Bundle) -> Result<Option<(N64Save, Vec<u8>)>> {
     cartridge_of(bundle)
 }
 
-/// How many bundles deep a cartridge is looked for beneath the one it is asked of.
-///
-/// The shapes this version defines nest three deep at most — a collection holding a device
-/// holding a card holding a save — and a device's cartridge is one bundle down. Validation holds a
-/// bundle to that only for a shape it knows, though, so a file of nested bundles of a shape it
-/// does not is cut off here rather than followed down. One level past the defined shapes leaves
-/// room for a later version's.
-const MAX_DEPTH: usize = 4;
-
 /// The chip and its normal-form memory, out of a save's `cartridge` part or a device's.
 ///
 /// Inside a device's cartridge component the save is the component's only socket, so its part
 /// carries no role, and the key is what marks it.
+///
+/// Validation holds each shape it knows to what that shape nests, so this goes three bundles down at
+/// most. One it does not know could go on for ever, and is refused rather than followed.
 fn cartridge_of(bundle: &Bundle) -> Result<Option<(N64Save, Vec<u8>)>> {
     let mut nested: Option<Bundle> = None;
-    for _ in 0..=MAX_DEPTH {
+    loop {
         let current = nested.as_ref().unwrap_or(bundle);
+        crate::refuse_an_unknown_shape(current)?;
         let Some(part) = current.parts.iter().find(|part| {
             part.role.as_ref().is_some_and(|r| r.as_str() == CARTRIDGE)
                 || part.extensions.get::<N64>().is_some()
@@ -286,9 +281,6 @@ fn cartridge_of(bundle: &Bundle) -> Result<Option<(N64Save, Vec<u8>)>> {
         })?;
         return Ok(Some((save, part.payload.clone())));
     }
-    Err(Error::NotConvertible(format!(
-        "this bundle nests its cartridge more than {MAX_DEPTH} bundles deep, deeper than any shape does"
-    )))
 }
 
 /// Reverses each 32-bit word's bytes, which is its own inverse.
@@ -926,25 +918,21 @@ mod tests {
     }
 
     #[test]
-    fn a_cartridge_nested_past_any_shape_is_refused_rather_than_followed_down() {
+    fn a_cartridge_in_a_shape_nobody_knows_is_refused_rather_than_followed_down() {
         // A shape this version does not define is one validation cannot hold to a depth, so a file
         // of them nested thousands deep used to take the stack with it. Each level here holds the
         // last on the cartridge role, as a device holds its cartridge.
         let shape = || Shape::from_slug(slug("later-shape"));
         let mut bundle =
             wrap(&[1u8; 512], N64Save::Eeprom4k, WordOrder::Console, &N64Options::default()).unwrap();
-        for depth in 1..=MAX_DEPTH + 1 {
+        for depth in 1..=5 {
             let part = Part::new(0, bundle.to_vec().unwrap()).kind(PartKind::Bundle).role(slug(CARTRIDGE));
             bundle = Bundle::new(Header::new(shape()), vec![part]);
             let found = cartridge(&bundle);
-            if depth <= MAX_DEPTH {
-                assert_eq!(found.unwrap().map(|(save, _)| save), Some(N64Save::Eeprom4k), "{depth} deep");
-            } else {
-                assert!(matches!(found, Err(Error::NotConvertible(_))), "{depth} deep: {found:?}");
-                assert!(matches!(unwrap(&bundle, WordOrder::Console), Err(Error::NotConvertible(_))));
-                #[cfg(feature = "n64")]
-                assert!(matches!(write_srm(&bundle, None), Err(Error::NotConvertible(_))));
-            }
+            assert!(matches!(found, Err(Error::NotConvertible(_))), "{depth} deep: {found:?}");
+            assert!(matches!(unwrap(&bundle, WordOrder::Console), Err(Error::NotConvertible(_))));
+            #[cfg(feature = "n64")]
+            assert!(matches!(write_srm(&bundle, None), Err(Error::NotConvertible(_))));
         }
     }
 

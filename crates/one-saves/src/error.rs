@@ -304,7 +304,8 @@ pub enum ErrorKind {
 
     /// A card's `system_area` was not the length its format makes it.
     ///
-    /// Only a Neo Geo card fixes one, at its whole 64-byte header block.
+    /// Two formats fix one: a Neo Geo card at its whole 64-byte header block, and a Controller Pak
+    /// at its 32-byte label.
     SystemAreaWrongLength {
         /// The card's format.
         format: String,

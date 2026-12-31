@@ -90,9 +90,8 @@ pub(crate) fn below(root: &Path, segments: &[&str]) -> Option<PathBuf> {
 
 /// Refuses a name out of a bundle that would not land in the folder it is joined onto, as itself.
 ///
-/// A path's segments hold no separator and are never `.` or `..`, and on a Unix that is enough. On
-/// Windows `C:save` begins with a drive, so joining it leaves the folder altogether, and `a:b` is a
-/// stream hidden behind the file `a`.
+/// A path's segments hold no separator and are never `.` or `..`, and on a Unix that is enough.
+/// Windows takes more names than that for something else: see [`windows_keeps`].
 pub(crate) fn plain_name(name: &str) -> Result<&str, String> {
     if is_plain_name(name, cfg!(windows)) {
         Ok(name)
@@ -104,7 +103,28 @@ pub(crate) fn plain_name(name: &str) -> Result<&str, String> {
 fn is_plain_name(name: &str, windows: bool) -> bool {
     let mut components = Path::new(name).components();
     matches!((components.next(), components.next()), (Some(Component::Normal(only)), None) if only == name)
-        && !(windows && name.contains(':'))
+        && !(windows && windows_keeps(name))
+}
+
+/// Whether Windows holds `name` as anything but a file of that name.
+///
+/// `C:save` begins with a drive, so joining it leaves the folder altogether, and `a:b` is a stream
+/// hidden behind the file `a`. `CON` and its like are devices in every folder, whatever extension
+/// follows, so writing one writes to the device. A dot or a space on the end is dropped, which
+/// would put `save.` in the file `save`. The rest are characters no name there holds.
+fn windows_keeps(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end_matches(' ').to_uppercase();
+    let numbered = |port: &str| {
+        stem.strip_prefix(port).is_some_and(|number| {
+            let mut number = number.chars();
+            matches!((number.next(), number.next()), (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None))
+        })
+    };
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        || numbered("COM")
+        || numbered("LPT")
+        || name.ends_with(['.', ' '])
+        || name.contains(|c: char| c < ' ' || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
 }
 
 /// The name of each folder from the root down to `dir`.
@@ -122,9 +142,10 @@ pub(crate) fn write_file(root: &Path, segments: &[String], data: &[u8], force: b
 
 /// Makes each directory of `segments` under `root`, and says where it ended.
 ///
-/// Each is a [`plain_name`], so it lands inside the one before it. `root` is new, or the caller passed `--force`, so a directory already there was made
-/// by an earlier file or is the caller's to write into; one that is a link is still refused, since
-/// it would carry what is written under it somewhere else.
+/// Each is a [`plain_name`], so it lands inside the one before it. `root` is new, or the caller
+/// passed `--force`, so a directory already there was made by an earlier file or is the caller's to
+/// write into; one that is a link is still refused, since it would carry what is written under it
+/// somewhere else.
 pub(crate) fn make_path(root: &Path, segments: &[String]) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let mut dir = root.to_path_buf();
     for segment in segments {
@@ -143,12 +164,38 @@ mod tests {
         for windows in [false, true] {
             assert!(is_plain_name("st_080105_0000.bin", windows));
             assert!(is_plain_name("a b..c", windows));
+            // Near a device's name, and none.
+            for name in ["CONSOLE", "COM", "COM10", "com1x.bin", "auxiliary", ".nul", "NULL", "my con.bin"] {
+                assert!(is_plain_name(name, windows), "{name:?}");
+            }
             for name in ["", ".", "..", "/", "/etc", "a/b", "a/"] {
                 assert!(!is_plain_name(name, windows), "{name:?}");
             }
         }
-        // A drive, a path on one, and a stream behind a file.
-        for name in ["C:", "C:save.bin", "save.bin:hidden"] {
+        // A drive, a path on one, a stream behind a file, a device under any extension, an ending
+        // that is dropped, and characters no name takes.
+        for name in [
+            "C:",
+            "C:save.bin",
+            "save.bin:hidden",
+            "CON",
+            "con",
+            "nul.bin",
+            "Aux.tar.gz",
+            "COM1",
+            "lpt9.dat",
+            "COM\u{b9}",
+            "PRN .txt",
+            "CONOUT$",
+            "save.",
+            "save ",
+            "a?b",
+            "a*",
+            "<a>",
+            "a|b",
+            "a\"b",
+            "a\nb",
+        ] {
             assert!(!is_plain_name(name, true), "{name:?}");
             // On a Unix each is only a name.
             #[cfg(unix)]
@@ -162,7 +209,15 @@ mod tests {
         let root = std::env::temp_dir().join(format!("1saves-folder-drive-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        for segments in [&["C:escaped.bin"][..], &["C:", "escaped.bin"], &["save.bin:hidden"]] {
+        for segments in [
+            &["C:escaped.bin"][..],
+            &["C:", "escaped.bin"],
+            &["save.bin:hidden"],
+            &["NUL"],
+            &["con.bin"],
+            &["aux", "save.bin"],
+            &["save."],
+        ] {
             let segments: Vec<String> = segments.iter().map(|&segment| segment.to_owned()).collect();
             assert!(write_file(&root, &segments, b"x", true).is_err(), "{segments:?}");
         }

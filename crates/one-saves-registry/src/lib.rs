@@ -775,13 +775,12 @@ pub fn role(name: &str) -> RoleMatch {
     if let Ok(index) = ROLES.binary_search_by_key(&name, |r| r.name) {
         return RoleMatch::Registered(&ROLES[index]);
     }
-    // The number is decimal with no leading zero, so `memcard-01` is not socket 1 spelled oddly
-    // but an ordinary slug that happens to end in digits.
+    // The number is decimal, from 1 up and with no leading zero, so neither `memcard-0` nor
+    // `memcard-01` is a socket: each is an ordinary slug that happens to end in digits.
     if let Some(split) = name.rfind('-') {
         let (prefix, digits) = name.split_at(split + 1);
-        let plausible = !digits.is_empty()
-            && digits.bytes().all(|b| b.is_ascii_digit())
-            && (digits.len() == 1 || !digits.starts_with('0'));
+        let plausible =
+            !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) && !digits.starts_with('0');
         if plausible
             && let Some(entry) = ROLE_PREFIXES.iter().find(|entry| entry.prefix == prefix)
             && let Ok(number) = digits.parse()
@@ -1214,6 +1213,7 @@ mod tests {
         assert_eq!(role("nosuchthing-1"), RoleMatch::Unknown);
         // No leading zero, so this is not socket 1 under a second spelling.
         assert_eq!(role("memcard-01"), RoleMatch::Unknown);
+        assert_eq!(role("memcard-0"), RoleMatch::Unknown);
     }
 
     #[test]

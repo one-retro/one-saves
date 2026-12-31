@@ -304,6 +304,7 @@ pub fn unwrap(bundle: &Bundle) -> Result<Vec<u8>> {
 
 /// The one save part's bytes, refusing a bundle with none or several.
 fn save_part(bundle: &Bundle) -> Result<Vec<u8>> {
+    crate::refuse_an_unknown_shape(bundle)?;
     let saves: Vec<&Part> =
         bundle.parts.iter().filter(|part| part.kind == one_saves::PartKind::Save).collect();
 
@@ -512,6 +513,26 @@ mod tests {
         // Through the encoded form, not just the in-memory model.
         let reread = Bundle::from_slice(&bundle.to_vec().unwrap()).unwrap();
         assert_eq!(unwrap(&reread).unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_shape_nobody_knows_is_neither_restored_nor_rebuilt() {
+        let mut bundle = wrap(&[7u8; 16], &RawOptions::default()).unwrap();
+        bundle.header.shape = one_saves::Shape::from_slug(Slug::parse("later-shape").unwrap());
+        let refused = |result: Result<()>| assert!(matches!(result, Err(Error::NotConvertible(_))));
+        refused(unwrap(&bundle).map(drop));
+        refused(unwrap_save_only(&bundle).map(drop));
+        refused(unwrap_for(&bundle, crate::rtc::form_of(&bundle)).map(drop));
+
+        // Nor with the map that makes a card a card.
+        bundle.header.card = Some(one_saves::Card::new(Slug::parse("ps1-mc").unwrap(), 131_072));
+        refused(crate::card::card_format_of(&bundle).map(drop));
+        refused(crate::card::nested_saves(&bundle).map(drop));
+        refused(crate::card::image_only(&bundle).map(drop));
+        refused(crate::card::write(crate::Format::Ps1Card, &bundle).map(drop));
+
+        // A part the caller names by its id takes no guess.
+        assert_eq!(unwrap_part(&bundle, 0).unwrap(), [7u8; 16]);
     }
 
     #[test]

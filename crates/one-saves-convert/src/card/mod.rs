@@ -263,6 +263,7 @@ fn not_a_folder(format: Format) -> Error {
 /// A device is several components, and only a MiSTer NeoGeo save is one file holding more than a
 /// card. Any other format handed one would read its components as saves.
 fn refuse_a_device(format: Format, bundle: &Bundle) -> Result<()> {
+    crate::refuse_an_unknown_shape(bundle)?;
     if *bundle.shape() == one_saves::Shape::Device && format != Format::NeoGeoCard {
         return Err(Error::NotConvertible(format!(
             "this bundle is a device, several components rather than one {}; take the card out \
@@ -478,6 +479,7 @@ pub struct NestedSave {
 /// card, only the RAM or a cartridge's RAM beside it, is still that file. Any other device holding
 /// no card, or more than one, writes back as none.
 pub fn card_format_of(bundle: &Bundle) -> Result<Option<Slug>> {
+    crate::refuse_an_unknown_shape(bundle)?;
     if let Some(card) = &bundle.header.card {
         return Ok(Some(card.format.clone()));
     }
@@ -503,6 +505,7 @@ pub fn card_format_of(bundle: &Bundle) -> Result<Option<Slug>> {
 /// A card's saves are its `bundle` parts. Anything else — a `card-image` kept alongside, an
 /// `aux` blob — is not a save and is skipped here rather than written back onto the card.
 pub fn nested_saves(bundle: &Bundle) -> Result<Vec<NestedSave>> {
+    crate::refuse_an_unknown_shape(bundle)?;
     let mut saves = Vec::new();
     for part in &bundle.parts {
         if part.kind != PartKind::Bundle {
@@ -510,6 +513,7 @@ pub fn nested_saves(bundle: &Bundle) -> Result<Vec<NestedSave>> {
         }
         let payload = part.payload.as_slice();
         let inner = Bundle::from_slice(payload)?;
+        crate::refuse_an_unknown_shape(&inner)?;
         // A save made of several files is one run of bytes on the card; the files are told apart
         // by `path` inside the nested bundle, and their order is the part order.
         let mut bytes = Vec::new();
@@ -547,6 +551,7 @@ pub fn card_image_part(id: u64, image: &[u8], role: &Slug) -> Part {
 /// card is rebuilt from them. A producer may carry an image *beside* the splits, and then the
 /// splits are what a writer works from — the image is the archive, not the source.
 pub fn image_only(bundle: &Bundle) -> Result<Option<Vec<u8>>> {
+    crate::refuse_an_unknown_shape(bundle)?;
     if bundle.parts.iter().any(|part| part.kind == PartKind::Bundle) {
         return Ok(None);
     }

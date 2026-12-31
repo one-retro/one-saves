@@ -77,10 +77,10 @@ struct Convert {
     #[arg(long, value_name = "NAME")]
     from: Option<String>,
     /// The system these bytes are a save for, as a registry slug.
-    #[arg(long, value_name = "SLUG")]
+    #[arg(long, value_name = "SLUG", value_parser = listed_system)]
     system: Option<String>,
     /// The socket they came out of, as a registry slug. Absent means `primary`.
-    #[arg(long, value_name = "SLUG")]
+    #[arg(long, value_name = "SLUG", value_parser = listed_role)]
     role: Option<String>,
     /// The version of the app `--from` names, recorded as `source.app_version`.
     #[arg(long, value_name = "VERSION")]
@@ -1172,6 +1172,24 @@ fn source_of(
     Ok((!source.is_empty()).then_some(source))
 }
 
+/// The system someone typed, as its registry slug: `famicom` is `nes`, whoever calls it which.
+///
+/// Every system a bundle names comes off the list, which grows by a PR against it, so a name that is
+/// not on it is refused rather than written as a slug nobody registered.
+fn listed_system(text: &str) -> Result<String, String> {
+    one_saves_registry::system_by_any_name(text)
+        .map(|system| system.slug.to_owned())
+        .ok_or_else(|| "not a system the registry lists".to_owned())
+}
+
+/// The role someone typed, where the registry lists it or the kind of socket it numbers.
+fn listed_role(text: &str) -> Result<String, String> {
+    match one_saves_registry::role(text) {
+        one_saves_registry::RoleMatch::Unknown => Err("not a role the registry lists".to_owned()),
+        _ => Ok(text.to_owned()),
+    }
+}
+
 /// The name to write for a core or platform someone typed.
 ///
 /// A listed one is written as its registry slug, whatever it was called. One the registry does not
@@ -1251,10 +1269,68 @@ fn extract(args: Extract) -> Fallible {
     let bytes = std::fs::read(&args.input)?;
     // Decoding checks every part's digest, so nothing goes out that is not the save it says it is.
     let bundle = Bundle::from_slice(&bytes)?;
+    let part = args.part;
+    extract_from(args, &bundle)?;
+    for note in bound_notes(&bundle, part)? {
+        println!("{note}");
+    }
+    Ok(())
+}
 
+/// What to say of the payloads just written that only one target takes back: the parts of a bundle
+/// that carry `binding`, at any depth, or the one part that was asked for.
+///
+/// Such a file looks like any other save, and restoring it anywhere else fails or does harm. A
+/// `binding` this build does not know still says that much.
+fn bound_notes(bundle: &Bundle, only: Option<u64>) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+    fn collect(
+        bundle: &Bundle,
+        only: Option<u64>,
+        found: &mut Vec<(String, usize)>,
+    ) -> Result<(), one_saves::Error> {
+        for part in bundle.parts.iter().filter(|part| only.is_none_or(|id| part.id == id)) {
+            if part.kind == PartKind::Bundle {
+                collect(&Bundle::from_slice(&part.payload)?, None, found)?;
+            }
+            let Some(binding) = &part.binding else { continue };
+            let mut to = match binding.as_str() {
+                "device" => "the console that wrote it".to_owned(),
+                "account" => "the account that wrote it".to_owned(),
+                "device-account" => "the console and the account that wrote it".to_owned(),
+                "medium" => "the thing it was read off".to_owned(),
+                other => format!("one target, by a binding this build does not know, `{other}`"),
+            };
+            if let Some(ids) = &part.bound_to {
+                for (label, id) in
+                    [("console", &ids.device), ("account", &ids.account), ("medium", &ids.medium)]
+                {
+                    if let Some(id) = id {
+                        write!(to, ", {label} {}", shown_bytes(id)).expect("a String takes any write");
+                    }
+                }
+            }
+            match found.iter_mut().find(|(there, _)| *there == to) {
+                Some((_, count)) => *count += 1,
+                None => found.push((to, 1)),
+            }
+        }
+        Ok(())
+    }
+    let mut found = Vec::new();
+    collect(bundle, only, &mut found)?;
+    Ok(found
+        .into_iter()
+        .map(|(to, count)| {
+            let parts = if count == 1 { "1 part is".to_owned() } else { format!("{count} parts are") };
+            format!("note: {parts} bound to {to}, and will not restore anywhere else")
+        })
+        .collect())
+}
+
+fn extract_from(args: Extract, bundle: &Bundle) -> Fallible {
     // A part named by id is a straight payload dump, whatever the bundle is.
     if let Some(id) = args.part {
-        let payload = raw::unwrap_part(&bundle, id)?;
+        let payload = raw::unwrap_part(bundle, id)?;
         let output = args.output.unwrap_or_else(|| args.input.with_extension(format!("part{id}.bin")));
         write_out(&output, &payload, args.force)?;
         println!("part {id} -> {} ({} bytes)", output.display(), payload.len());
@@ -1263,41 +1339,41 @@ fn extract(args: Extract) -> Fallible {
 
     // A state rebuilds as its emulator's file, and a screenshot comes out as its image.
     if matches!(bundle.shape(), one_saves::Shape::State | one_saves::Shape::Screenshot) {
-        return state::extract(&args, &bundle);
+        return state::extract(&args, bundle);
     }
 
     // A 3DS save is a folder of files, or a card's memory and the SD files beside it.
-    if let Some(form) = one_saves_convert::three_ds::form_of(&bundle) {
-        return three_ds::extract(&args, &bundle, form);
+    if let Some(form) = one_saves_convert::three_ds::form_of(bundle) {
+        return three_ds::extract(&args, bundle, form);
     }
 
     // A Wii save is a folder of files, or the export a console made of them.
-    if one_saves_convert::wii::is_wii(&bundle) {
-        return wii::extract(&args, &bundle);
+    if one_saves_convert::wii::is_wii(bundle) {
+        return wii::extract(&args, bundle);
     }
 
     // A GameCube card writes back as a card unless the folder Dolphin keeps one as is asked for.
     if gci::is_asked_for(&args) {
-        return gci::extract(&args, &bundle);
+        return gci::extract(&args, bundle);
     }
 
     // A drive's disk and clock, and a Saturn's three files, are written as their emulators keep
     // them, ahead of the N64 cartridge saves that need a target named.
     if args.n64.is_none()
-        && let Some(done) = extract_apart(&args, &bundle)
+        && let Some(done) = extract_apart(&args, bundle)
     {
         return done;
     }
     // An N64 save is several files or one, in either word order, depending on what reads it, so
     // which is the caller's to say.
     if let Some(target) = args.n64 {
-        if !n64::is_n64_bundle(&bundle) {
+        if !n64::is_n64_bundle(bundle) {
             return Err("--n64 writes an N64 save, and this bundle is not one".into());
         }
         let base = args.output.unwrap_or_else(|| args.input.with_extension(""));
-        return n64::extract(&bundle, target, &base, args.onto.as_deref(), args.force);
+        return n64::extract(bundle, target, &base, args.onto.as_deref(), args.force);
     }
-    if n64::is_n64_bundle(&bundle) && args.to.is_none() {
+    if n64::is_n64_bundle(bundle) && args.to.is_none() {
         return Err("an N64 save is written differently for each emulator; pass --n64 retroarch, \
                     mupen64plus, project64 or everdrive"
             .into());
@@ -1305,21 +1381,21 @@ fn extract(args: Extract) -> Fallible {
     // Otherwise the bundle says what it is: a card writes back as that card, a device holding one
     // card as that card in the container they came out of together, and anything else is a flat
     // save.
-    let card_format = card::card_format_of(&bundle)?.map(|format| format.as_str().to_owned());
+    let card_format = card::card_format_of(bundle)?.map(|format| format.as_str().to_owned());
     let device = *bundle.shape() == one_saves::Shape::Device;
 
     // A save laid out for the app or core that will read it, rather than written as a format.
     if let Some(name) = args.to.clone()
         && Format::from_name(&name).is_none()
     {
-        if card_format.is_some() || device || n64::is_n64_bundle(&bundle) {
+        if card_format.is_some() || device || n64::is_n64_bundle(bundle) {
             return Err(format!(
                 "--to {name} lays a cartridge save out for the app or core that reads it; a card is written \
                  as its own format, and an N64 save with --n64"
             )
             .into());
         }
-        return extract_for(&args, &bundle, &name);
+        return extract_for(&args, bundle, &name);
     }
     if args.core.is_some() {
         return Err("--core names the core an app given with --to runs".into());
@@ -1343,23 +1419,23 @@ fn extract(args: Extract) -> Fallible {
         return Err("--onto is for an N64 save, with --n64, a Controller Pak, or a 64DD disk's save".into());
     }
     let reader = reader_of(&args, None)?;
-    let unwrapped = (target == Format::Raw).then(|| raw::unwrap_as(&bundle, &reader)).transpose()?;
+    let unwrapped = (target == Format::Raw).then(|| raw::unwrap_as(bundle, &reader)).transpose()?;
     let payload = match target {
         Format::Raw => unwrapped.as_ref().map(|laid| laid.save.clone()).unwrap_or_default(),
         Format::Bundle => return Err("extracting a bundle as a bundle is a copy".into()),
         card => match args.onto.as_deref() {
-            Some(onto) => card::write_onto(card, &bundle, &std::fs::read(onto)?)?,
+            Some(onto) => card::write_onto(card, bundle, &std::fs::read(onto)?)?,
             // A PS2 dump's spare area is regenerated rather than stored, so writing one back is a
             // choice the caller makes rather than something the bundle records.
-            None => card::write(card, &bundle)?,
+            None => card::write(card, bundle)?,
         },
     };
     // `Format::Raw` covers every flat save and names the commonest of them, so a backup RAM would
     // otherwise go back out as `.srm`. The bundle knows better.
-    let (suffix, what) = written_as(target, &bundle, args.to.is_none());
+    let (suffix, what) = written_as(target, bundle, args.to.is_none());
     let output = args.output.unwrap_or_else(|| args.input.with_extension(suffix));
 
-    let (payload, beside) = clock_beside(&bundle, unwrapped.as_ref(), payload, args.rtc_file, &output)?;
+    let (payload, beside) = clock_beside(bundle, unwrapped.as_ref(), payload, args.rtc_file, &output)?;
 
     write_out(&output, &payload, args.force)?;
     println!("{} -> {} ({}, {} bytes)", args.input.display(), output.display(), what, payload.len());
