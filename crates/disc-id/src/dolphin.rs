@@ -43,6 +43,13 @@ const MAX_BLOCK: u32 = 200 << 20;
 /// The most blocks an image may have: 8.5 GB of a Wii's largest disc at 16 KiB a block is half of it.
 /// It bounds the tables, which are read whole.
 const MAX_BLOCKS: u32 = 1 << 20;
+/// The longest disc an image may hold. A Wii's largest is 8.5 GB, so nothing real is refused, and a
+/// file of a few kilobytes cannot claim a disc of terabytes for a caller to read through.
+const MAX_DISC: u64 = 16 << 30;
+/// The fewest bytes of a block for each run of padding in it, on average. Starting a run is slow
+/// beside writing it out, so a block of nothing but starts would take seconds. This allows 128 in a
+/// sector, and the most in any disc it was tried on is 3, in Mario Kart: Double Dash!!
+const PADDING_RUN: usize = 256;
 /// The most stretches of raw data a WIA or an RVZ may have. A GameCube disc is one.
 const MAX_STRETCHES: u32 = 1 << 12;
 
@@ -117,6 +124,7 @@ struct Wia {
 /// A stretch of the disc that is stored as it is, in groups of a chunk each.
 #[derive(Debug)]
 struct Stretch {
+    /// Where its first group starts: at a sector, which can be before the stretch does.
     start: u64,
     end: u64,
     first: usize,
@@ -230,11 +238,10 @@ impl<F: Read + Seek> Image<F> {
             }
             Format::Wia(wia) => {
                 let nowhere = || damaged("leaves out some of the disc");
-                let stretch = wia
-                    .stretches
-                    .iter()
-                    .find(|stretch| (stretch.start..stretch.end).contains(&at))
-                    .ok_or_else(nowhere)?;
+                // They are in order, so the first to end after here is the one it can be in.
+                let stretch = wia.stretches.partition_point(|stretch| stretch.end <= at);
+                let stretch = wia.stretches.get(stretch).filter(|found| found.start <= at);
+                let stretch = stretch.ok_or_else(nowhere)?;
                 let (chunk, method) = (u64::from(wia.chunk), wia.method);
                 let index = (at - stretch.start) / chunk;
                 if index >= stretch.count {
@@ -294,7 +301,7 @@ impl<F: Read + Seek> File<F> {
         let mut starts: Vec<u64> = table.as_chunks().0.iter().map(|at| u64::from_le_bytes(*at)).collect();
         starts.push(stored);
         // The blocks come after their offsets and their checksums.
-        Ok((Format::Gcz { block, data: 32 + u64::from(count) * 12, starts }, len))
+        Ok((Format::Gcz { block, data: 32 + u64::from(count) * 12, starts }, on_a_disc(len)?))
     }
 
     fn wia(&mut self, head: &[u8]) -> io::Result<(Format, u64)> {
@@ -307,7 +314,7 @@ impl<F: Read + Seek> File<F> {
         if compatible > 0x0100_0000 || version < if rvz { 0x0003_0000 } else { 0x0008_0000 } {
             return Err(unsupported("is of a version this does not read"));
         }
-        let len = be64(head, 0x24)?;
+        let len = on_a_disc(be64(head, 0x24)?)?;
         if be32(head, 0x48)? != 1 || be32(head, 0xD8)? != 0 {
             return Err(unsupported("holds a disc other than a GameCube's, which this does not rebuild"));
         }
@@ -338,11 +345,20 @@ impl<F: Read + Seek> File<F> {
         let stretch = |entry: &[u8; 24]| {
             let (start, size) = (be64(entry, 0)?, be64(entry, 8)?);
             let end = start.checked_add(size).ok_or_else(|| damaged("has data past any disc"))?;
-            // The first starts after the bytes the header has, and is stored from the sector it is in.
-            let start = start - start % SECTOR;
             Ok(Stretch { start, end, first: be32(entry, 16)? as usize, count: be32(entry, 20)?.into() })
         };
-        let stretches = table.as_chunks().0.iter().map(stretch).collect::<io::Result<_>>()?;
+        let mut stretches = table.as_chunks().0.iter().map(stretch).collect::<io::Result<Vec<Stretch>>>()?;
+        stretches.retain(|stretch| stretch.start < stretch.end);
+        stretches.sort_by_key(|stretch| stretch.start);
+        // Dolphin refuses these too. Each would have a block of its own decompressed for the few bytes
+        // it adds to the one before.
+        if stretches.windows(2).any(|pair| pair[1].start < pair[0].end) {
+            return Err(damaged("has the same part of the disc twice"));
+        }
+        // The first starts after the bytes the header has, and is stored from the sector it is in.
+        for stretch in &mut stretches {
+            stretch.start -= stretch.start % SECTOR;
+        }
 
         let count = be32(head, 0x10C)?;
         if count > MAX_BLOCKS {
@@ -452,7 +468,7 @@ fn ciso(head: &[u8]) -> io::Result<(Format, u64)> {
     let used = map.iter().rposition(|&used| used == 1).map_or(0, |last| last + 1);
     let mut stored = 0u16..;
     let map = map[..used].iter().map(|&used| if used == 1 { stored.next() } else { None }).collect();
-    Ok((Format::Ciso { block, map }, used as u64 * u64::from(block)))
+    Ok((Format::Ciso { block, map }, on_a_disc(used as u64 * u64::from(block))?))
 }
 
 impl Method {
@@ -527,6 +543,7 @@ fn unpack(packed: &[u8], len: usize) -> io::Result<Vec<u8>> {
     const PADDING: u32 = 1 << 31;
     let mut packed = packed;
     let mut bytes = Vec::with_capacity(len);
+    let mut runs = len / PADDING_RUN + 1;
     while !packed.is_empty() {
         let size = be32(packed, 0)?;
         packed = &packed[4..];
@@ -539,6 +556,7 @@ fn unpack(packed: &[u8], len: usize) -> io::Result<Vec<u8>> {
         if size & PADDING == 0 {
             bytes.extend_from_slice(from);
         } else {
+            runs = runs.checked_sub(1).ok_or_else(|| damaged("has more padding than a disc"))?;
             // A block starts at a sector, so where this is in the block is where it is in a sector.
             Padding::new(from, bytes.len() % whole(SECTOR)).write(&mut bytes, run);
         }
@@ -599,6 +617,11 @@ impl Padding {
             self.at += 1;
         }
     }
+}
+
+/// The length of a disc, where it is one a disc can have.
+fn on_a_disc(len: u64) -> io::Result<u64> {
+    if len <= MAX_DISC { Ok(len) } else { Err(damaged("is of a disc longer than any")) }
 }
 
 /// `size`, where it is one that `len` bytes could be stored in. No method makes them much longer.

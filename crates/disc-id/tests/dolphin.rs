@@ -322,6 +322,105 @@ mod with_the_feature {
         }
     }
 
+    /// An RVZ that compresses nothing, of a disc this long in blocks of 128 KiB: its stretches, each a
+    /// start, a length, a first group and how many, and its groups, each packed if it says so.
+    fn rvz(len: u64, stretches: &[(u64, u64, u32, u32)], groups: &[(&[u8], bool)]) -> Vec<u8> {
+        let mut image = vec![0; 0x200];
+        let mut append = |bytes: &[u8]| {
+            let at = u32::try_from(image.len()).unwrap();
+            image.extend(bytes);
+            image.resize(image.len().next_multiple_of(4), 0);
+            (at, u32::try_from(bytes.len()).unwrap())
+        };
+        let mut table = Vec::new();
+        for &(bytes, packed) in groups {
+            let (at, size) = append(bytes);
+            for word in [at / 4, size, if packed { size } else { 0 }] {
+                table.extend(word.to_be_bytes());
+            }
+        }
+        let mut raw = Vec::new();
+        for &(start, size, first, count) in stretches {
+            raw.extend([start.to_be_bytes(), size.to_be_bytes()].concat());
+            raw.extend([first.to_be_bytes(), count.to_be_bytes()].concat());
+        }
+        let (raw, table) = (append(&raw), append(&table));
+        let counts = [stretches.len(), groups.len()].map(|count| u32::try_from(count).unwrap());
+        image[..4].copy_from_slice(b"RVZ\x01");
+        image[0x24..0x2C].copy_from_slice(&len.to_be_bytes());
+        image[0x58..0xD8].copy_from_slice(&disc()[..0x80]);
+        let header = [(0x04, 0x0100_0000), (0x08, 0x0003_0000), (0x48, 1), (0x54, 0x2_0000)];
+        let tables = [(0xFC, counts[0]), (0x104, raw.0), (0x108, raw.1)];
+        let groups = [(0x10C, counts[1]), (0x114, table.0), (0x118, table.1)];
+        for (at, word) in header.into_iter().chain(tables).chain(groups) {
+            image[at..at + 4].copy_from_slice(&word.to_be_bytes());
+        }
+        image
+    }
+
+    #[test]
+    fn a_block_of_padding_seeds_is_refused() {
+        // Runs of `run` bytes, each with its seed, and what is left of the block as it is.
+        let block = |runs: usize, run: usize| {
+            let mut packed = Vec::new();
+            for _ in 0..runs {
+                packed.extend((0x8000_0000 | u32::try_from(run).unwrap()).to_be_bytes());
+                packed.extend([7; 68]);
+            }
+            let rest = 0x2_0000 - runs * run;
+            packed.extend(u32::try_from(rest).unwrap().to_be_bytes());
+            packed.resize(packed.len() + rest, 1);
+            rvz(0x2_0000, &[(0x80, 0x1_FF80, 0, 1)], &[(&packed, true)])
+        };
+        // 128 to a sector is far more than a disc has, and is read.
+        assert_eq!(wrong(&block(512, 72)), None);
+        assert_eq!(wrong(&block(514, 72)), Some(ErrorKind::InvalidData));
+        assert_eq!(wrong(&block(1000, 0)), Some(ErrorKind::InvalidData));
+    }
+
+    #[test]
+    fn a_disc_longer_than_any_is_refused() {
+        // A Wii's largest disc, and one that a file of nothing but a header says is a petabyte.
+        let largest = 8_511_160_320;
+        let opened = |image: &[u8]| Image::open(Cursor::new(image)).map(|disc| disc.map(|disc| disc.len()));
+        let rvz = |len: u64| rvz(len, &[(0x80, len - 0x80, 0, 1)], &[(&[], false)]);
+        assert_eq!(opened(&rvz(largest)).unwrap(), Some(largest));
+        assert_eq!(opened(&rvz(1 << 50)).unwrap_err().kind(), ErrorKind::InvalidData);
+
+        let gcz = |len: u64, block: u32| {
+            let count = u32::try_from(len.div_ceil(block.into())).unwrap();
+            let mut image = [&[0x01, 0xC0, 0x0B, 0xB1, 0, 0, 0, 0][..], &[0; 8], &len.to_le_bytes()].concat();
+            image.extend([block.to_le_bytes(), count.to_le_bytes()].concat());
+            image.resize(32 + count as usize * 12, 0);
+            image
+        };
+        assert_eq!(opened(&gcz(largest, 0x8000)).unwrap(), Some(largest));
+        assert_eq!(opened(&gcz(1 << 40, 1 << 27)).unwrap_err().kind(), ErrorKind::InvalidData);
+
+        // A CISO of 128 MiB blocks, all of them in use, would be a disc of 4 TB.
+        let mut ciso = [b"CISO", &(1u32 << 27).to_le_bytes()[..]].concat();
+        ciso.resize(0x8000, 1);
+        assert_eq!(opened(&ciso).unwrap(), None);
+    }
+
+    #[test]
+    fn a_disc_stored_in_stretches_is_read_and_one_that_overlaps_is_refused() {
+        let (ones, twos) = (vec![1; 0x2_0000], vec![2; 0x2_0000]);
+        let groups = [(&ones[..], false), (&twos[..], false)];
+        // In any order, and with an empty one among them, as Dolphin takes them.
+        let (first, second) = ((0x80, 0x1_FF80, 0, 1), (0x2_0000, 0x2_0000, 1, 1));
+        let image = rvz(0x4_0000, &[second, (0x100, 0, 0, 1), first], &groups);
+        let mut bytes = Vec::new();
+        open(&image).read_to_end(&mut bytes).unwrap();
+        assert_eq!((bytes.len(), &bytes[..6]), (0x4_0000, &b"GFZJ8P"[..]));
+        assert!(bytes[0x80..0x2_0000] == ones[0x80..] && bytes[0x2_0000..] == twos[..]);
+
+        let twice = rvz(0x4_0000, &[first, (0x1_FFFF, 0x2_0001, 1, 2)], &groups);
+        assert_eq!(wrong(&twice), Some(ErrorKind::InvalidData));
+        let gap = rvz(0x4_0000, &[(0x80, 0xFF80, 0, 1), second], &groups);
+        assert_eq!(wrong(&gap), Some(ErrorKind::InvalidData));
+    }
+
     /// Whatever a header is made to say, it is read or refused, and nothing panics or runs away.
     #[test]
     fn no_header_is_taken_on_trust() {
